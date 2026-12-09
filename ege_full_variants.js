@@ -443,6 +443,12 @@
         document.body.classList.add('ege-print-ready');
     }
 
+    function formatKeyAnswer(answer) {
+        return escapeHtml(answer)
+            .replace(/&lt;(\/?b)&gt;/gi, '<$1>')
+            .replace(/&lt;br\s*\/?&gt;/gi, '<br>');
+    }
+
     function buildPrintKeys(entries) {
         if (window.egeGenerationMode !== 'full' || !entries.length ||
             !entries.every(e => e.tasks && e.tasks.length === examStructure.taskCount)) return '';
@@ -453,7 +459,7 @@
             const rows = activeTaskIds.map((tid, i) => {
                 const cells = group.map(e => {
                     const task = e.tasks.find(t => String(t.taskTid || '') === tid);
-                    return `<td>${escapeHtml(task ? task.answer : '—')}</td>`;
+                    return `<td>${formatKeyAnswer(task ? task.answer : '—')}</td>`;
                 }).join('');
                 return `<tr><th scope="row">${i + 1}</th>${cells}</tr>`;
             }).join('');
@@ -622,7 +628,7 @@
             const columns = slice.map((_, i) => `<th>Вариант №${start + i + 1}</th>`).join('');
             const rows = activeTaskIds.map((tid, taskIndex) => `<tr><th>${taskIndex + 1}</th>${slice.map(v => {
                 const task = v.tasks.find(t => String(t.taskTid || '') === tid);
-                return `<td>${escapeHtml(task ? task.answer : '—')}</td>`;
+                return `<td>${formatKeyAnswer(task ? task.answer : '—')}</td>`;
             }).join('')}</tr>`).join('');
             htmlRows.push(`<section><h2>Ответы к вариантам №${start + 1}–${start + slice.length}</h2><table><thead><tr><th>№</th>${columns}</tr></thead><tbody>${rows}</tbody></table></section>`);
         }
