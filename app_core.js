@@ -3250,43 +3250,48 @@
     </main>
     <script>
         ${window.CANVAS_LOGIC_SCRIPT}
-        ${withFields ? `setTimeout(async function(){
+        (async function(){
             try {
-                // Пагинацию выполняем ПОСЛЕ MathJax, шрифтов и изображений:
-                // иначе формулы пересчитываются после разбиения на листы и ломают строки.
-                if (window.MathJax && window.MathJax.startup && window.MathJax.startup.promise) {
-                    await Promise.race([
-                        window.MathJax.startup.promise.catch(function(){}),
-                        new Promise(resolve => setTimeout(resolve, 10000))
-                    ]);
-                }
-                if (window.MathJax && typeof window.MathJax.typesetPromise === 'function') {
-                    await Promise.race([
-                        window.MathJax.typesetPromise(Array.from(document.querySelectorAll('.task-copy'))).catch(function(e){console.error(e);}),
-                        new Promise(resolve => setTimeout(resolve, 7000))
-                    ]);
-                }
+                await (async function preparePrintMath() {
+    const blocks = Array.from(document.querySelectorAll('.task-copy'));
+    const bad = el => el.querySelector('mjx-merror,[data-mjx-error],[data-mml-node="merror"]') ||
+        /\\$|\\\\[([]|\\\\(?:frac|sqrt|left|begin|cdot|dfrac)\\b/.test(el.textContent);
+    const limit = (p, ms) => {
+        let timer;
+        return Promise.race([p, new Promise((_, reject) => {
+            timer = setTimeout(() => reject(Error('MathJax timeout')), ms);
+        })]).finally(() => clearTimeout(timer));
+    };
+    if (!window.MathJax?.startup?.promise && blocks.some(bad)) {
+        const script = document.createElement('script');
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/' + 'tex-mml-chtml.js';
+        await limit(new Promise((resolve,reject) => {
+            script.onload = resolve;
+            script.onerror = reject;
+            document.head.appendChild(script);
+        }), 10000);
+    }
+    const math = window.MathJax;
+    if (math?.startup?.promise) await limit(math.startup.promise, 15000);
+    const pending = blocks.filter(bad);
+    if (pending.length) await limit(math.typesetPromise(pending), 10000);
+    if (blocks.some(bad)) throw Error('Unrendered math');
+})();
                 if (document.fonts && document.fonts.ready) {
-                    await Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, 4000))]);
+                    await Promise.race([document.fonts.ready, new Promise(resolve => setTimeout(resolve, ${withFields ? 4000 : 2000}))]);
                 }
                 await Promise.all(Array.from(document.images).map(img => img.complete ? Promise.resolve() :
-                    Promise.race([new Promise(resolve => {img.addEventListener('load', resolve, {once:true});img.addEventListener('error', resolve, {once:true});}), new Promise(resolve => setTimeout(resolve, 2000))])));
+                    Promise.race([new Promise(resolve => {img.addEventListener('load', resolve, {once:true});img.addEventListener('error', resolve, {once:true});}), new Promise(resolve => setTimeout(resolve, ${withFields ? 2000 : 6000}))])));
                 await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-                (${layoutSelectiveFieldsForPrint.toString()})();
-            } catch(e) { console.error('Ошибка компоновки выборочной печати', e); }
+                if (${!!withFields}) (${layoutSelectiveFieldsForPrint.toString()})();
+            } catch(e) {
+                console.error(e);
+                window.__egePDFError = "Не удалось подготовить формулы или страницы. Проверьте подключение и повторите печать.";
+                alert(window.__egePDFError);
+                return;
+            }
             window.print();
-        }, 350);` : `(async function(){
-            try {
-                // Не печатаем, пока не загрузились рисунки и математические шрифты.
-                if (window.MathJax && window.MathJax.startup && window.MathJax.startup.promise)
-                    await Promise.race([window.MathJax.startup.promise.catch(function(){}), new Promise(r=>setTimeout(r, 8000))]);
-                await Promise.all(Array.from(document.images).map(img => img.complete ? Promise.resolve() :
-                    Promise.race([new Promise(resolve=>{img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true});}),new Promise(resolve=>setTimeout(resolve,6000))])));
-                if (document.fonts && document.fonts.ready)
-                    await Promise.race([document.fonts.ready,new Promise(resolve=>setTimeout(resolve,2000))]);
-            } catch(e){console.warn('Печать: ожидание ресурсов', e);}
-            window.print();
-        })();`}
+        })();
     ${window.SCRIPT_END}
 </body>
 </html>`;
