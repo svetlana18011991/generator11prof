@@ -268,6 +268,54 @@
         fixedFooter.remove();
       }
       if (!pages.length) throw new Error('Нет страниц для PDF');
+      // Measure again after MathJax has been converted to final PDF images.
+      if (fullExam && doc.body.classList.contains('ege-compact')) {
+        const variants = new Map();
+        for (const sheet of pages) {
+          const id = sheet.dataset.variant;
+          if (!id || !sheet.querySelector('.ege-exam-column-content')) continue;
+          if (!variants.has(id)) variants.set(id, []);
+          variants.get(id).push(sheet);
+        }
+        for (const sheets of variants.values()) {
+          const cols = sheets.flatMap(s => [...s.querySelectorAll('.ege-exam-column-content')]);
+          for (let i = 0; i < cols.length - 1; i++) {
+            const dest = cols[i], area = dest.parentElement;
+            const footer = dest.closest('.ege-exam-page').querySelector('.ege-exam-footer');
+            const bottom = Math.min(area.getBoundingClientRect().bottom - 2, footer.getBoundingClientRect().top - 8);
+            for (;;) {
+              const src = cols.slice(i + 1).find(c => c.firstElementChild);
+              const next = src?.firstElementChild;
+              if (!next?.classList.contains('ege-exam-unit')) break;
+              const items = [...dest.children, next];
+              const prior = items.map(el => el.style.marginBottom);
+              dest.append(next);
+              let ok = false;
+              for (const gap of [2.7, 2.3, 2, 1.7]) {
+                items.forEach((el,k) => {
+                  el.style.marginBottom = el === next ? '0px' : gap + 'mm';
+                });
+                if (dest.getBoundingClientRect().top + dest.scrollHeight <= bottom &&
+                    dest.scrollWidth <= area.clientWidth + 1 &&
+                    next.getBoundingClientRect().bottom <= bottom) {
+                  ok = true;
+                  break;
+                }
+              }
+              if (ok) continue;
+              src.prepend(next);
+              items.forEach((el,k) => { el.style.marginBottom = prior[k]; });
+              break;
+            }
+          }
+          let number = 0;
+          for (const sheet of sheets) {
+            if (!sheet.querySelector('.ege-exam-unit')) { sheet.remove(); continue; }
+            sheet.querySelector('.ege-page-no').textContent = 'Лист ' + (++number);
+          }
+        }
+        pages = pages.filter(p => p.isConnected);
+      }
       // The source paginator runs before all final font/image metrics settle.
       // Fit only overflowing print columns, keeping the complete content together.
       // CSS zoom changes layout dimensions as well as painting; unlike a transform
