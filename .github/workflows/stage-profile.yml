@@ -1,0 +1,55 @@
+name: stage-profile
+on:
+  push:
+    branches: [profile-migration-20261220]
+    paths: ['.github/workflows/stage-profile.yml']
+permissions:
+  contents: write
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          set -eu
+          git fetch --no-tags https://github.com/svetlana18011991/copygeneratorprof.git 10fa56ca96822a42565087fccc68712931bd8dac
+          src=FETCH_HEAD
+          git switch -c profile-ready-20261220 f2a39b3d21e5f7e94b0c7b524408a35fe442d3e8
+          git checkout "$src" -- '*.html' '*.js' ege_versions tests '*.txt'
+          git diff --cached --stat -- 'task*.js' archive_task12.js
+          python - <<'PY'
+          import re,subprocess,pathlib
+          P=pathlib.Path
+          old=subprocess.check_output(['git','show','HEAD:index.html']).decode()
+          new=P('index.html').read_text()
+          for k in ['PASSWORD_HASH','SESSION_STORAGE_KEY']:
+           a,b=[re.search(r'var '+k+r'\s*=\s*([^;]+);',s) for s in (old,new)]
+           print(k,'matches',bool(a and b and a[1]==b[1]))
+           if a and b and a[1]!=b[1]:new=new[:b.start(1)]+a[1]+new[b.end(1):]
+           assert a and b
+          P('index.html').write_text(new)
+          for f in ['ege_versions/build.py','site_theme.js']:
+           p=P(f);p.write_text(p.read_text().replace('https://svetlana18011991.github.io/copygeneratorprof/','https://prof.sistema-math.ru/').replace('copygeneratorprof.site','generator11prof.site').replace('old=baseline or get_history(head)','old=baseline or head'))
+          p=P('ege_full_variants.js')
+          s=p.read_text()
+          if 'section.ege-key-sheet h2{margin:0 0 3mm}' not in s:s=s.replace('section.ege-key-sheet:last-child','section.ege-key-sheet h2{margin:0 0 3mm}section.ege-key-sheet:last-child')
+          print('print fix',s.count('section.ege-key-sheet h2{margin:0 0 3mm}'))
+          p.write_text(s)
+          PY
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git add -u
+          git commit -qm 'Port profile generator and deduplicated student versions to prof.sistema-math.ru'
+          git push origin HEAD
+          node --check ege_full_variants.js
+          node tests/student-report.test.cjs
+          node tests/link-router.test.cjs
+          node tests/link-trial.test.cjs
+          python ege_versions/build.py --out "$RUNNER_TEMP/old"
+          git commit --allow-empty -qm 'Simulate next release locally'
+          python ege_versions/build.py --out "$RUNNER_TEMP/new" --previous-sha "$(git rev-parse HEAD^)" --previous-json "$RUNNER_TEMP/old/ege-release.json"
+          pip -q install playwright pypdf
+          python -m playwright install chromium --only-shell >/dev/null
+          python tests/copy-profile-browser.py "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$RUNNER_TEMP/old/ege-release.json"
