@@ -1,0 +1,34 @@
+name: verify-profile
+on:
+  push:
+    branches: [profile-migration-20261220]
+    paths: ['.github/workflows/verify-profile.yml']
+permissions:
+  contents: read
+  pages: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git checkout 5ecee1d4486e48d33d41501b04472b5031253c2d
+          gh api "repos/$GITHUB_REPOSITORY/pages" --jq '[.build_type,.cname]' || true
+          grep -q 'section.ege-key-sheet h2{margin:0 0 3mm}' ege_full_variants.js
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          node --check ege_full_variants.js
+          node tests/student-report.test.cjs
+          node tests/link-router.test.cjs
+          node tests/link-trial.test.cjs
+          python ege_versions/build.py --out "$RUNNER_TEMP/old"
+          git commit --allow-empty -qm 'Simulate next release locally'
+          python ege_versions/build.py --out "$RUNNER_TEMP/new" --previous-sha "$(git rev-parse HEAD^)" --previous-json "$RUNNER_TEMP/old/ege-release.json"
+          pip -q install playwright pypdf
+          python -m playwright install chromium --only-shell >/dev/null
+          python tests/copy-profile-browser.py "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$RUNNER_TEMP/old/ege-release.json"
