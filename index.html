@@ -2,6 +2,18 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Пробный режим для учеников: генератор скрыт до подготовки работы. -->
+    <script>if (location.hash.startsWith('#student=')) document.documentElement.classList.add('ege-student-link');</script>
+    <style>
+        html.ege-student-link body > * {visibility:hidden!important;}
+        html.ege-student-link body::before {
+            content:'Открываем интерактивный вариант…';visibility:visible!important;
+            position:fixed;inset:0;z-index:999999;background:#f4f7f6;color:#003399;
+            display:flex;align-items:center;justify-content:center;padding:24px;
+            font:700 20px/1.5 Arial,sans-serif;text-align:center;
+        }
+    </style>
     <title>Генератор вариантов - ЕГЭ профильный</title>
     <script>
         document.addEventListener('contextmenu', function(event) {
@@ -9,49 +21,49 @@
         });
     </script>
     <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&display=swap" rel="stylesheet"><script>window.MathJax = { tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], processEscapes: true, macros: { tg: '\\operatorname{tg}', ctg: '\\operatorname{ctg}', arctg: '\\operatorname{arctg}', arcctg: '\\operatorname{arcctg}' } } };</script>
-    <script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
     
     <script>window.database = {};</script>
-    <script src="battle_template.js?v=20260807-2"></script>
-    <script src="motivation_template.js?v=20260807-1"></script>
-    <script src="task1.js"></script>
-    <script src="task1_extra.js?v=20261125-stacked-fractions-1"></script>
-    <script src="task2.js"></script>
-    <script src="task2_extra.js"></script>
-    <script src="task3.js"></script>
-    <script src="task3_extra.js"></script>
-    <script src="task4.js"></script>
-    <script src="task4_extra.js"></script>
-    <script src="task5.js"></script>
-    <script src="task5_extra.js?v=20261125-stacked-fractions-1"></script>
-    <script src="task6.js?v=20260921-4"></script>
-    <script src="task7.js?v=20260921-4"></script>
-    <script src="task7_extra.js?v=20261125-stacked-fractions-1"></script>
-    <script src="task8.js?v=20260921-4"></script>
-    <script src="task8_extra.js?v=20261125-stacked-fractions-1"></script>
-    <script src="task8_extra_images.js"></script>
-    <script src="task9.js?v=20261109-embed-v4"></script>
-    <script src="task9_extra.js?v=20260921-4"></script>
-    <script src="task10.js?v=20260921-4"></script>
-    <script src="task10_extra.js?v=20261125-stacked-fractions-1"></script>
-    <script src="task11.js?v=20261125-stacked-fractions-1"></script>
-    <script src="task11_images_1.js?v=20261109-perf1"></script>
-    <script src="task11_images_2.js?v=20261109-perf1"></script>
-    <script src="task11_extra.js?v=20261125-stacked-fractions-1"></script>
-    <script src="task11_extra_images.js"></script>
-    <script src="task12.js?v=20260921-5"></script>
-    <script src="task12_extra.js?v=20260921-5"></script>
-    <script src="task13.js?v=20260923-1"></script>
-    <script src="task14.js?v=20261114-remove-obz-1"></script>
-    <script src="task15.js?v=20260921-4"></script>
-    <script src="task16.js?v=20260921-4"></script>
-    <script src="task17.js?v=20260921-5"></script>
-    <script src="task18.js?v=20260921-4"></script>
-    <script src="task19.js?v=20260921-4"></script>
-    <script src="task20.js?v=20260921-4"></script>
-    <script src="archive_task12.js?v=20261125-stacked-fractions-1"></script>
-    <script src="archive_task12_extra.js?v=20260921-5"></script>
-    <script src="ege_exam_structure.js?v=20261114-exam-structure-1"></script>
+    <script defer src="battle_template.js?v=20260807-2"></script>
+    <script defer src="motivation_template.js?v=20260807-1"></script>
+    <script defer src="task1.js"></script>
+    <script defer src="task1_extra.js"></script>
+    <script defer src="task2.js"></script>
+    <script defer src="task2_extra.js"></script>
+    <script defer src="task3.js"></script>
+    <script defer src="task3_extra.js"></script>
+    <script defer src="task4.js"></script>
+    <script defer src="task4_extra.js"></script>
+    <script defer src="task5.js"></script>
+    <script defer src="task5_extra.js?v=20260725-1"></script>
+    <script defer src="task6.js?v=20260921-4"></script>
+    <script defer src="task7.js?v=20260921-4"></script>
+    <script defer src="task7_extra.js?v=20260921-4"></script>
+    <script defer src="task8.js?v=20260921-4"></script>
+    <script defer src="task8_extra.js?v=20260921-4"></script>
+    <script defer src="task8_extra_images.js"></script>
+    <script defer src="task9.js?v=20261109-embed-v4"></script>
+    <script defer src="task9_extra.js?v=20260921-4"></script>
+    <script defer src="task10.js?v=20260921-4"></script>
+    <script defer src="task10_extra.js?v=20260921-4"></script>
+    <script defer src="task11.js?v=20260921-4"></script>
+    <script defer src="task11_images_1.js?v=20261109-perf1"></script>
+    <script defer src="task11_images_2.js?v=20261109-perf1"></script>
+    <script defer src="task11_extra.js?v=20260921-4"></script>
+    <script defer src="task11_extra_images.js"></script>
+    <script defer src="task12.js?v=20260921-5"></script>
+    <script defer src="task12_extra.js?v=20261208-answers"></script>
+    <script defer src="task13.js?v=20260923-1"></script>
+    <script defer src="task14.js?v=20261114-remove-obz-1"></script>
+    <script defer src="task15.js?v=20260921-4"></script>
+    <script defer src="task16.js?v=20260921-4"></script>
+    <script defer src="task17.js?v=20260921-5"></script>
+    <script defer src="task18.js?v=20260921-4"></script>
+    <script defer src="task19.js?v=20260921-4"></script>
+    <script defer src="task20.js?v=20260921-4"></script>
+    <script defer src="archive_task12.js?v=20260921-5"></script>
+    <script defer src="archive_task12_extra.js?v=20260921-5"></script>
+    <script defer src="ege_exam_structure.js?v=20261114-exam-structure-1"></script>
     <style>
         body { background-color: #121212; background-image: radial-gradient(circle at top, rgba(255, 196, 75, 0.14), transparent 42%), radial-gradient(circle at bottom, rgba(255, 166, 64, 0.08), transparent 34%); color: #e0e0e0; font-family: 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 40px 20px; position: relative; overflow-x: hidden; }
         .generator-starfield {
@@ -1075,16 +1087,57 @@ body.auth-locked > *:not(#passwordGate) {
     .password-gate-field-wrap { flex-direction: column; }
     .password-gate-submit { width: 100%; padding: 12px 16px; }
 }
+
+/* Экран выбора доступа — продолжение исходного тёмно-оранжевого оформления. */
+#passwordGate { flex-direction:column; align-items:stretch; justify-content:flex-start; overflow:auto; padding:18px 24px; }
+#passwordGate .gate-top-links { display:flex; justify-content:flex-end; gap:9px; flex-wrap:wrap; flex:none; }
+#passwordGate .gate-top-link { font-weight:600; font-size:13px; text-decoration:none; color:#ffb15c; border:1px solid rgba(255,140,0,.65); border-radius:8px; padding:8px 13px; background:#24201a; white-space:normal; }
+#passwordGate .gate-top-link:hover, #passwordGate .gate-option-outline:hover { background:#3c2b18; }
+#passwordGate .gate-center { display:flex; flex:1 0 auto; align-items:center; justify-content:center; flex-direction:column; gap:18px; padding:26px 0; width:100%; }
+#passwordGate .gate-main-title { font-size:clamp(1.45rem,3.7vw,2.3rem); line-height:1.2; color:#ff8c00; margin:0; font-weight:800; text-align:center; }
+#passwordGate .gate-main-subtitle { color:#c2c2c2; margin:-9px 0 3px; font-size:1rem; text-align:center; }
+#passwordGate .gate-option { display:block; width:100%; box-sizing:border-box; padding:13px 12px; border-radius:10px; font:700 1rem/1.35 'Segoe UI',Tahoma,Arial,sans-serif; text-decoration:none; text-align:center; cursor:pointer; transition:background .15s; }
+#passwordGate .gate-option-primary { color:#161616; background:#ff8c00; border:1px solid #ff8c00; }
+#passwordGate .gate-option-primary:hover { background:#ffb15c; }
+#passwordGate .gate-option-outline { color:#ffb15c; background:transparent; border:1px solid #ff8c00; }
+#passwordGate .gate-option-video { color:#ececec; background:#292929; border:1px solid #5a5148; margin-top:16px; }
+#passwordGate .gate-option-video:hover { border-color:#ff8c00; }
+#passwordGate .gate-caption { font-size:.85rem; line-height:1.45; color:#c5c5c5; margin:7px 0 17px; }
+#passwordGate .gate-divider { border:0; height:1px; background:#4a433b; margin:17px 0; }
+#passwordGate .gate-back { color:#d0d0d0; background:none; border:0; font:inherit; font-size:.88rem; cursor:pointer; text-decoration:underline; text-underline-offset:3px; padding:10px 4px 0; }
+#passwordGate .gate-brand { text-align:center; color:#afafaf; font-size:.85rem; margin:0 0 4px; }
+#passwordGate form[hidden], #passwordGate section[hidden] { display:none!important; }
+#passwordGate a:focus-visible, #passwordGate button:focus-visible { outline:2px solid #fff; outline-offset:3px; }
+@media(max-width:520px) { #passwordGate{padding:14px;} #passwordGate .gate-top-links{justify-content:center;} #passwordGate .gate-top-link{font-size:12px;padding:7px 9px;} #passwordGate .gate-center{padding:18px 0;} }
+
 </style>
 
     <!-- EXTRA_LABELS_BUILD: 20260806-4 -->
+<script src="site_theme.js?v=20261129-1"></script>
 </head>
 <body class="auth-locked">
 
-<div id="passwordGate" role="dialog" aria-modal="true" aria-labelledby="passwordGateTitle">
-    <form id="passwordGateForm" class="password-gate-card" autocomplete="off">
-        <h2 id="passwordGateTitle" class="password-gate-title">Доступ к генератору</h2>
-        <p class="password-gate-text">Введите пароль из письма, чтобы открыть генератор.</p>
+<div id="passwordGate" role="dialog" aria-modal="true" aria-labelledby="egeAccessTitle">
+    <nav class="gate-top-links" aria-label="Другие генераторы">
+        <a class="gate-top-link" href="https://oge.sistema-math.ru/">ОГЭ по математике ↗</a>
+        <a class="gate-top-link" href="https://baza.sistema-math.ru/">ЕГЭ базовый ↗</a>
+    </nav>
+    <div class="gate-center">
+        <h1 class="gate-main-title" id="egeAccessTitle">ЕГЭ. ПРОФИЛЬНАЯ МАТЕМАТИКА</h1>
+        <p class="gate-main-subtitle">Генератор экзаменационных вариантов</p>
+        <section id="egeChoicePanel" class="password-gate-card" aria-labelledby="egeChoiceTitle">
+            <h2 id="egeChoiceTitle" class="password-gate-title">Выберите формат доступа</h2>
+            <p class="password-gate-text">Подготовьте задания к уроку за несколько кликов.</p>
+            <a id="egeFreeEntry" class="gate-option gate-option-primary" href="free.html">Открыть бесплатно</a>
+            <p class="gate-caption">Случайные полные варианты ЕГЭ 1–19 и просмотр ответов.</p>
+            <button id="egeFullEntry" type="button" class="gate-option gate-option-outline">Войти в полную версию</button>
+            <p class="gate-caption">Все возможности генератора доступны по паролю.</p>
+            <hr class="gate-divider">
+            <a class="gate-option gate-option-video" href="compressed.mp4" target="_blank" rel="noopener noreferrer">▶ Видеообзор полной версии</a>
+        </section>
+    <form id="passwordGateForm" class="password-gate-card" autocomplete="off" hidden>
+        <h2 id="passwordGateTitle" class="password-gate-title">Доступ к полной версии</h2>
+        <p class="password-gate-text">Введите пароль из письма, чтобы открыть все возможности генератора.</p>
         <div class="password-gate-field-wrap">
             <div class="password-gate-inputbox">
                 <input
@@ -1112,11 +1165,17 @@ body.auth-locked > *:not(#passwordGate) {
         </div>
         <label class="password-gate-remember">
             <input type="checkbox" id="passwordGateRemember">
-            <span>Запомнить пароль на этом устройстве на 30 дней</span>
+            <span>Запомнить вход на этом устройстве на 30 дней</span>
         </label>
         <div id="passwordGateError" class="password-gate-error" hidden>Пароль не подошёл. Проверьте ввод и попробуйте ещё раз.</div>
-        <div class="password-gate-note">Можно вводить в любом регистре. Лишние пробелы в начале и конце не учитываются.</div>
+        <div class="password-gate-note">При сохранённом входе полная версия открывается без стартового экрана. Регистр и пробелы в пароле не учитываются.</div>
+        <hr class="gate-divider">
+        <p class="password-gate-text" style="margin-bottom:10px">У меня нет пароля</p>
+        <a id="egePurchaseLink" class="gate-option gate-option-primary" href="https://payform.ru/93bYMT2/" target="_blank" rel="noopener noreferrer">Хочу приобрести доступ<br><small style="font-weight:400">Доступ до <span id="egeAccessUntil">05.09.2027</span></small></a>
+        <button type="button" class="gate-back" id="egeBackToChoice">← Вернуться к выбору доступа</button>
     </form>
+    </div>
+    <p class="gate-brand">Шкатулка математических интерактивов</p>
 </div>
 
 
@@ -1125,6 +1184,7 @@ body.auth-locked > *:not(#passwordGate) {
 <div class="instruction-actions-wrap">
     <div class="instruction-actions-row">
         <a id="videoInstructionLink" class="instruction-small-btn" href="compressed.mp4" target="_blank" rel="noopener">🎬 Видео-инструкция</a>
+        <a class="instruction-small-btn" href="index.html?start=1">Выбор доступа</a>
         <label for="textInstructionModalToggle" class="instruction-small-btn">📘 Текстовая инструкция</label>
     </div>
 </div>
@@ -1194,13 +1254,13 @@ body.auth-locked > *:not(#passwordGate) {
             <p><strong>Таймер.</strong> Можно задать ограничение по времени. Значение 0 работает как обычный секундомер и показывает, сколько времени ученик затратил на выполнение.</p>
 
             <h3>7. Сгенерируйте вариант</h3>
-            <p>Для ручного набора после выбора заданий и настроек нажмите <strong>«Сгенерировать выбранные задания»</strong>. Для полного набора из 1–19 заданий укажите количество (1–40) и используйте верхнюю кнопку <strong>«🎲 Сгенерировать полные варианты»</strong>.</p>
+            <p>Для ручного набора после выбора заданий и настроек укажите количество вариантов и нажмите <strong>«Создать варианты по выборке»</strong>. Для полного набора из 1–19 заданий укажите количество (1–40) и используйте верхнюю кнопку <strong>«🎲 Сгенерировать полные варианты»</strong>.</p>
 
             <h3>8. Скачайте нужный формат</h3>
             <p>После генерации доступны несколько форматов.</p>
             <p><strong>💻 Интерактивный вариант.</strong> Ученик решает задания прямо в браузере. Доступны проверка, черновики, разборы и тренировка на аналогах — в зависимости от выбранных настроек.</p>
-            <p><strong>🖨️ Файл для печати (PDF).</strong> Выберите компактную горизонтальную печать A4 в две колонки или формат с полями для решения. Все полные варианты печатаются подряд, после них добавляются общие ключи. Откройте скачанный HTML и выберите «Сохранить в PDF» в окне печати.</p>
-            <p><strong>🔑 Ключи (Ответы).</strong> Для пачки полных вариантов создаётся таблица ответов ко всем вариантам; для ручной подборки — отдельные ответы.</p>
+            <p><strong>🖨️ Файл для печати (PDF).</strong> Нажмите «Файл для печати (PDF)» и выберите формат: сначала без полей, затем с полями для решения. Полные варианты оформляются на горизонтальном A4, выборочные — на вертикальном A4. Все полные варианты печатаются подряд, после них добавляются общие ключи. Готовый PDF скачивается автоматически, без окна печати.</p>
+            <p><strong>🔑 Ключи (Ответы).</strong> Для пачки полных вариантов создаётся таблица ответов ко всем вариантам; для выборочных вариантов — ответы ко всей пачке в PDF.</p>
             <p><strong>🎬 Презентация.</strong> Вариант можно оформить как презентацию: выбрать готовый дизайн или использовать собственное оформление.</p>
             <p><strong>🎮 Игра.</strong> Задания можно использовать в игровых форматах для урока, повторения или командной работы.</p>
 
@@ -1261,7 +1321,7 @@ body.auth-locked > *:not(#passwordGate) {
                 <input id="ege-variant-count" type="number" min="1" max="40" step="1" value="1" inputmode="numeric" onblur="egeNormalizeVariantCount()" title="От 1 до 40 вариантов" aria-label="Количество вариантов">
                 <button type="button" class="btn-random-variant ege-fast-btn" onclick="safeGenerateVariant(event,'full')">🎲 Сгенерировать полные варианты</button>
             </div>
-            <div class="ege-fast-manual-tip">Нужны только отдельные задания? Отметьте их ниже и нажмите «Сгенерировать выбранные задания» под настройками. Количество вариантов наверху действует <b>только для полных вариантов 1–19</b>.</div>
+            <div class="ege-fast-manual-tip">Нужны только отдельные задания? Отметьте их ниже и нажмите «Создать варианты по выборке» под настройками. Количество выборочных вариантов указывается отдельно, под списком заданий.</div>
         </div>
         
         <div class="task-row">
@@ -1351,8 +1411,8 @@ body.auth-locked > *:not(#passwordGate) {
         <div id="dynamic-tasks"></div>
 
         <div id="generation-controls" class="ege-manual-generation">
-            <button type="button" class="btn-generate" onclick="safeGenerateVariant(event,'manual')">Сгенерировать выбранные задания</button>
-            <div class="ege-manual-hint">Собирает только отмеченные задания, в одном экземпляре. <a href="#ege-fast-variant-panel">Полный вариант 1–19 — наверху ↑</a></div>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px"><label for="ege-selection-count">Количество вариантов</label><input id="ege-selection-count" type="number" min="1" max="40" step="1" value="1" required autocomplete="off" inputmode="numeric" style="width:5em;padding:8px;font:inherit"><button type="button" class="btn-generate" style="width:auto;flex:1 1 200px" onclick="egeGenerateSelection(event)">Создать варианты по выборке</button></div>
+            <div class="ege-manual-hint">Собирает указанное количество разных вариантов только из отмеченных заданий. <a href="#ege-fast-variant-panel">Полный вариант 1–19 — наверху ↑</a></div>
         </div>
         <div id="ege-variant-switch" class="ege-variant-switch" aria-live="polite"></div>
         
@@ -1364,6 +1424,17 @@ body.auth-locked > *:not(#passwordGate) {
             <button class="btn-dl btn-ans" onclick="downloadAnswers()">🔑 Ключи (Ответы)</button>
             <button class="btn-dl" style="background: #e65100;" onclick="openGameMenu()">🎮 Создать игру</button>
             <button class="btn-dl" style="background: #1976d2;" onclick="openPresentationMenu()">🎬 Создать презентацию</button>
+            <button type="button" class="btn-dl" style="background:#237c50;color:white;" onclick="egeShowStudentLink()">🔗 Ссылка для ученика</button>
+        </div>
+        <div id="ege-link-share-box" style="display:none;margin:16px 0 22px;padding:18px;border:1px solid #397a54;background:#123323;border-radius:12px;color:#f6fff8;">
+            <div style="font-weight:700;font-size:17px;margin-bottom:8px;">🔗 Ссылка на этот интерактивный вариант</div>
+            <p style="margin:0 0 12px;font-size:13px;line-height:1.5;color:#d8f3e2;">Ученик откроет ссылку в браузере и увидит свой результат. Архив или HTML-файл не нужны. Ссылка действительна 21 день. Для бессрочной работы скачайте HTML-файл.</p>
+            <input type="hidden" id="ege-link-share-url">
+            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px;align-items:center;">
+                <button type="button" onclick="egeCopyStudentLink()" style="background:#3baf70;border:0;color:#fff;border-radius:7px;padding:10px 17px;cursor:pointer;font-weight:700;">Скопировать ссылку</button>
+                <a id="ege-link-open" target="_blank" rel="noopener noreferrer" hidden style="color:#b8ddff;text-decoration:underline;font-weight:600;">Проверить в новой вкладке</a>
+            </div>
+            <div id="ege-link-share-status" role="status" aria-live="polite" style="margin-top:11px;font-size:13px;color:#ecf9ed;"></div>
         </div>
         
         <div id="output-section"></div>
@@ -1383,7 +1454,7 @@ body.auth-locked > *:not(#passwordGate) {
         </div>
 
         <div class="pres-preview-card" style="border-color: #ff4081;" onclick="generatePresentation2()">
-            <div class="pres-thumb" id="thumb2" style="background-image: url('https://svetlana18011991.github.io/generator11prof/f1.png'); border-color: #ff4081;"></div>
+            <div class="pres-thumb" id="thumb2" style="background-image: url('./f1.png'); border-color: #ff4081;"></div>
             <div>
                 <div style="font-weight:bold; color:#ff4081; font-size:1.2em;">Авторский стиль 2</div>
                 <div style="font-size:0.85em; color:#bbb;">Розовый неон (Весна)</div>
@@ -1391,7 +1462,7 @@ body.auth-locked > *:not(#passwordGate) {
         </div>
 
         <div class="pres-preview-card" style="border-color: #9c27b0;" onclick="generatePresentation3()">
-            <div class="pres-thumb" id="thumb3" style="background-image: url('https://svetlana18011991.github.io/generator11prof/s2.png'); border-color: #9c27b0;"></div>
+            <div class="pres-thumb" id="thumb3" style="background-image: url('./s2.png'); border-color: #9c27b0;"></div>
             <div>
                 <div style="font-weight:bold; color:#9c27b0; font-size:1.2em;">Авторский стиль 3</div>
                 <div style="font-size:0.85em; color:#bbb;">Фиолетовый неон</div>
@@ -1522,9 +1593,11 @@ body.auth-locked > *:not(#passwordGate) {
     </div>
 </div>
 
-<script src="app_core.js?v=20261214-report-png"></script>
+<script defer src="pdf_export.js?v=20261220-keyfit"></script>
+<script defer src="app_core.js?v=20261214-print-math"></script>
+<script defer src="ege_result_card.js"></script>
 
-<script src="presentations.js?v=20261104-3"></script>
+<script defer src="presentations.js?v=20261104-3"></script>
 
 <script>
 (function(){
@@ -1562,6 +1635,7 @@ body.auth-locked > *:not(#passwordGate) {
 })();
 </script>
 
+<script src="ege_access_config.js?v=20261120-access-2"></script>
 <script id="password-gate-script">
 (function(){
     var PASSWORD_HASH = 532287797;
@@ -1606,6 +1680,19 @@ body.auth-locked > *:not(#passwordGate) {
     }
 
     function unlock(saveForCurrentSession, saveForThirtyDays){
+        if (document.readyState === 'loading' || !window.__EGE_BOOT_READY) {
+            var gate = document.getElementById('passwordGate');
+            if (gate && !document.getElementById('egeBootStatus')) {
+                var status = document.createElement('div');
+                status.id = 'egeBootStatus';
+                status.setAttribute('role','status');
+                status.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#29231d;color:#ffb55e;border:1px solid #ff9800;border-radius:10px;padding:12px 18px;text-align:center;max-width:85vw';
+                status.textContent = 'Загружаем банк заданий…';
+                gate.appendChild(status);
+            }
+            document.addEventListener('DOMContentLoaded', function(){ setTimeout(function(){window.__EGE_BOOT_READY=true;var status=document.getElementById('egeBootStatus');if(status)status.remove();unlock(saveForCurrentSession,saveForThirtyDays);},0); }, {once:true});
+            return;
+        }
         document.body.classList.remove('auth-locked');
         var gate = document.getElementById('passwordGate');
         if (gate) gate.remove();
@@ -1625,7 +1712,23 @@ body.auth-locked > *:not(#passwordGate) {
     }
 
     function initGate(){
-        if (alreadyUnlocked()) {
+        // Ссылка ученика открывает только готовую работу: пароль генератора не нужен.
+        // Страница генератора при этом скрыта и заменяется ученическим вариантом.
+        if (location.hash.startsWith('#student=')) {
+            unlock(false, false);
+            return;
+        }
+        var accessParams = new URLSearchParams(location.search);
+        function clearAccessParams(){
+            try {
+                var url = new URL(location.href);
+                url.searchParams.delete('start');
+                url.searchParams.delete('access');
+                if (url.href !== location.href) history.replaceState(history.state, '', url.href);
+            } catch(e) {}
+        }
+        if (alreadyUnlocked() && accessParams.get('start') !== '1') {
+            clearAccessParams();
             unlock(false, false);
             return;
         }
@@ -1636,6 +1739,35 @@ body.auth-locked > *:not(#passwordGate) {
         var error = document.getElementById('passwordGateError');
         var eye = document.getElementById('passwordGateEye');
         if (!form || !input) return;
+        var choice = document.getElementById('egeChoicePanel');
+        var full = document.getElementById('egeFullEntry');
+        var back = document.getElementById('egeBackToChoice');
+        var purchase = document.getElementById('egePurchaseLink');
+        var until = document.getElementById('egeAccessUntil');
+        var config = window.EGE_ACCESS_CONFIG || {};
+        if (purchase && /^https?:\/\//i.test(config.purchaseUrl || '')) purchase.href = config.purchaseUrl;
+        if (until && config.accessUntil) until.textContent = config.accessUntil;
+        function showChoice(){
+            form.hidden = true;
+            if (choice) choice.hidden = false;
+            if (error) error.hidden = true;
+            input.value = '';
+            clearAccessParams();
+            if (full) full.focus();
+        }
+        function showPassword(){
+            if (alreadyUnlocked()) {
+                clearAccessParams(); unlock(false,false); return;
+            }
+            if (choice) choice.hidden = true;
+            form.hidden = false;
+            input.value = '';
+            if (error) error.hidden = true;
+            setTimeout(function(){input.focus();},80);
+        }
+        if (full) full.addEventListener('click', showPassword);
+        if (back) back.addEventListener('click', showChoice);
+        if (accessParams.get('access') === 'full') showPassword();
 
         if (eye) {
             eye.addEventListener('click', function(){
@@ -1651,6 +1783,7 @@ body.auth-locked > *:not(#passwordGate) {
         form.addEventListener('submit', function(event){
             event.preventDefault();
             if (hashPassword(input.value) === PASSWORD_HASH) {
+                clearAccessParams();
                 unlock(true, !!(remember && remember.checked));
             } else {
                 if (error) error.hidden = false;
@@ -1663,17 +1796,17 @@ body.auth-locked > *:not(#passwordGate) {
             if (error) error.hidden = true;
         });
 
-        setTimeout(function(){ input.focus(); }, 80);
+        if (!form.hidden) setTimeout(function(){ input.focus(); }, 80);
     }
 
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', initGate);
-    } else {
-        initGate();
-    }
+    // The gate is already in the DOM; do not wait for deferred bank scripts.
+    window.__EGE_BOOT_READY = document.readyState === 'complete';
+    document.addEventListener('DOMContentLoaded', function(){window.__EGE_BOOT_READY=true;}, {once:true});
+    initGate();
 })();
 </script>
 
-<script src="ege_full_variants.js?v=20261220-keyfit2"></script>
+<script defer src="ege_full_variants.js?v=20261220-keyfit"></script>
+<script defer src="link_trial.js?v=20261208-copy"></script>
 </body>
 </html>

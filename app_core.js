@@ -1,5 +1,5 @@
 
-    window.ASSETS_URL = "https://svetlana18011991.github.io/generator11prof/";
+    window.ASSETS_URL = new URL("./", window.location.href).href;
     window.getEmbeddedAssetUrl = function(name) {
         return (window.EMBEDDED_ASSETS && window.EMBEDDED_ASSETS[name]) ? window.EMBEDDED_ASSETS[name] : (window.ASSETS_URL + name);
     }; 
@@ -1122,7 +1122,7 @@
 
         // Пунктуация сразу после формулы должна переноситься вместе с формулой.
         // Иначе браузер/MathJax иногда оставляет точку или запятую в начале новой строки.
-        const mathWithPunctuation = /(\\\([\s\S]*?\\\)|\$[^$]*\$)[ \t\u00A0]*([.!?,;:])/g;
+        const mathWithPunctuation = /(\\\((?:(?!\\\))[\s\S])*\\\)|\$[^$]*\$)[ \t\u00A0]*([.!?,;:])/g;
         const protectedHtml = html.replace(
             mathWithPunctuation,
             '<span style="white-space:nowrap;">$1$2</span>'
@@ -1171,6 +1171,9 @@
     }
 
     function generateVariant(options = {}) {
+        // Ссылка из предыдущего варианта больше не показывается после генерации.
+        const linkPanel = document.getElementById('ege-link-share-box');
+        if (linkPanel) linkPanel.style.display = 'none';
         const useRandomPicks = !!(options && options.useRandomPicks && window.randomVariantPicks);
         const useManualPlan = !useRandomPicks && !!(options && Array.isArray(options.manualPlan) && options.manualPlan.length);
         if (!useRandomPicks && !useManualPlan) {
@@ -1658,7 +1661,7 @@
                     : `<div style="margin-top:15px; display:flex; align-items:center; flex-wrap:wrap; gap:10px; clear:both;"><input type="text" class="ans-box" id="ans-interactive-${taskCounter}" placeholder="Ответ..." data-ans="${item.answer}" style="padding:10px 15px; border:2px solid #ccc; border-radius:6px; font-size:16px; font-weight:bold; width:150px; outline:none; transition:0.3s;">${instantBtn}${drawBtn}${helpBtn}<span class="answer-feedback" id="feedback-${taskCounter}" style="font-weight:bold; font-size:15px; display:none;"></span></div>`;
                 const randomTaskNumber = parseInt(String(tid).replace(/\D/g, ''), 10);
                 const replaceButtons = buildVariantReplacementButtons(tid,kind,item,manualPlanIndex,useRandomPicks);
-                currentInteractiveHTML += `<div class="generated-task-block ${isSecondPartBlock ? 'second-part-task' : 'first-part-task'}" data-part="${isSecondPartBlock ? 2 : 1}" data-random-task-number="${randomTaskNumber}" data-manual-plan-index="${manualPlanIndex}" style="margin-bottom:30px; clear:both; overflow:visible; position:relative; border-bottom:1px dashed #ddd; padding:8px 0 20px;">${replaceButtons}<div style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px; overflow:visible;"><div style="display:flex; align-items:flex-start; gap:15px; flex-grow:1; min-width:0; overflow:visible;"><div style="flex-shrink:0; font-weight:bold; font-size:1.1em; padding-top:2px;">${taskCounter}.</div>${mainSvg ? `<div class="generated-task-diagram" style="flex-shrink:0; min-width:150px; max-width:350px; padding:22px 8px 6px; box-sizing:border-box; overflow:visible;">${mainSvg}</div>` : ""}<div style="flex-grow:1; min-width:0;"><div class="task-copy">${displayTaskText}</div>${taskActionArea}</div></div><div style="display:flex;align-items:flex-start;gap:8px;">${stickerHTMLInteractive}</div></div>${scratchpadHTML}</div>`;
+                currentInteractiveHTML += `<div class="generated-task-block ${isSecondPartBlock ? 'second-part-task' : 'first-part-task'}" data-part="${isSecondPartBlock ? 2 : 1}" data-variant-number="${taskCounter}" data-random-task-number="${randomTaskNumber}" data-diagnostic-topic="${String((kind === 'extra' ? (getPrototypeData(tid,'main') || data).title : data.title) || '').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}" data-manual-plan-index="${manualPlanIndex}" style="margin-bottom:30px; clear:both; overflow:visible; position:relative; border-bottom:1px dashed #ddd; padding:8px 0 20px;">${replaceButtons}<div style="display:flex; align-items:flex-start; justify-content:space-between; gap:10px; overflow:visible;"><div style="display:flex; align-items:flex-start; gap:15px; flex-grow:1; min-width:0; overflow:visible;"><div style="flex-shrink:0; font-weight:bold; font-size:1.1em; padding-top:2px;">${taskCounter}.</div>${mainSvg ? `<div class="generated-task-diagram" style="flex-shrink:0; min-width:150px; max-width:350px; padding:22px 8px 6px; box-sizing:border-box; overflow:visible;">${mainSvg}</div>` : ""}<div style="flex-grow:1; min-width:0;"><div class="task-copy">${displayTaskText}</div>${taskActionArea}</div></div><div style="display:flex;align-items:flex-start;gap:8px;">${stickerHTMLInteractive}</div></div>${scratchpadHTML}</div>`;
                 
                 // Only the printable derivative diagram uses a contrast-boosted raster;
                 // the interactive diagram and mathematical task data stay untouched.
@@ -2276,19 +2279,33 @@
                 const attribute = image.hasAttribute('src') ? 'src' : image.hasAttribute('href') ? 'href' : 'xlink:href';
                 const source = image.getAttribute(attribute);
                 if (!source || source.startsWith('#')) return;
-                let data;
-                try {
-                    data = await sourceData(source);
-                } catch (error) {
+                // Перебираем резервные адреса рисунка и встраиваем первый доступный.
+                let candidates = [source];
+                if (image.hasAttribute('data-task3-sources')) {
+                    try {
+                        const alt = JSON.parse(image.getAttribute('data-task3-sources'));
+                        if (Array.isArray(alt)) candidates.push(...alt.filter(x => typeof x === 'string'));
+                    } catch (_) {}
+                }
+                candidates = [...new Set(candidates)];
+                let data, lastError;
+                for (const candidate of candidates) {
+                    try { data = await sourceData(candidate); break; }
+                    catch (error) { lastError = error; }
+                }
+                if (!data) {
                     const url = new URL(source, sourceBase);
                     if ((url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== baseOrigin) {
-                        // Внешние картинки могут отображаться в <img>, но не
-                        // читаться через fetch из-за CORS. Не удаляем их.
-                        externalFailures.set(url.href, error.message);
-                        console.warn('[ЕГЭ] Внешнее изображение осталось ссылкой:', url.href, error);
+                        externalFailures.set(url.href, lastError.message);
+                        console.warn('[ЕГЭ] Внешнее изображение осталось ссылкой:', url.href, lastError);
                         return;
                     }
-                    throw error;
+                    throw lastError;
+                }
+                if (image.hasAttribute('data-task3-sources')) {
+                    image.removeAttribute('data-task3-sources');
+                    image.removeAttribute('data-task3-index');
+                    image.removeAttribute('onerror');
                 }
                 if (!byData.has(data)) {
                     const id = byData.size;
@@ -2317,99 +2334,77 @@
         };
     }
 
-    async function egeRenderStudentMath(html, tex) {
-        // Keep the SVG renderer separate from the editor's live CHTML MathJax.
-        const frame = document.createElement('iframe');
-        frame.setAttribute('aria-hidden', 'true');
-        frame.tabIndex = -1;
-        frame.style.cssText = 'position:absolute;left:-10000px;width:640px;height:1px;border:0';
-        document.body.appendChild(frame);
-        const frameWindow = frame.contentWindow;
-        const frameDocument = frame.contentDocument;
-        frameWindow.MathJax = frameWindow.JSON.parse(JSON.stringify({
-            startup: {typeset: false},
-            tex,
-            svg: {fontCache: 'none'},
-            options: {enableMenu: false, skipHtmlTags: {'[+]': ['svg', 'mjx-container']}},
-            loader: {paths: {mathjax: 'https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5'}}
-        }));
-
-        let timeout;
-        try {
-            const rendered = (async () => {
-                const script = frameDocument.createElement('script');
-                script.src = new URL('vendor/mathjax/tex-mml-svg.js?v=3.2.2-local-1', document.baseURI).href;
-                await new Promise((resolve, reject) => {
-                    script.onload = resolve;
-                    script.onerror = () => reject(new Error('Не удалось загрузить модуль отрисовки формул.'));
-                    frameDocument.head.appendChild(script);
-                });
-
-                const math = frameWindow.MathJax;
-                await math.startup.promise;
-                // Detached HTML has no layout. Use MathJax's standalone conversion metrics.
-                math.startup.output.measureMetrics = () => ({
-                    em: 16, ex: 8, containerWidth: 640, lineWidth: 1e6, scale: 1, family: ''
-                });
-                // A template keeps images and scripts inert while we typeset its contents.
-                const template = frameDocument.createElement('template');
-                const content = template.content.ownerDocument.createElement('div');
-                content.innerHTML = html;
-                await math.typesetPromise([content]);
-                for (const item of math.startup.document.math) {
-                    if (item.inputJax.name === 'TeX' && item.typesetRoot?.matches?.('mjx-container[jax="SVG"]')) {
-                        item.typesetRoot.dataset.egeTex = item.start.delim + item.math + item.end.delim;
-                    }
-                }
-                return {
-                    html: content.innerHTML,
-                    styles: frameDocument.getElementById('MJX-SVG-styles')?.textContent || ''
-                };
-            })();
-            const deadline = new Promise((_, reject) => {
-                timeout = setTimeout(() => reject(new Error('Подготовка формул заняла слишком много времени.')), 15000);
-            });
-            return await Promise.race([rendered, deadline]);
-        } finally {
-            clearTimeout(timeout);
-            frame.remove();
-        }
-    }
-
-    function egeLinkReport(data) {
+    // Self-contained function: serialized into both downloaded and linked student HTML.
+    function egeStudentReport(data) {
         const host = document.getElementById('res-box');
-        const duration = (data.seconds >= 3600 ? Math.floor(data.seconds/3600)+' ч ' : '') +
-            Math.floor(data.seconds/60)%60+' мин '+data.seconds%60+' с';
-        const time = document.createElement('div');
-        time.style.cssText='padding:10px 14px;border-radius:8px;background:#e8f1ff;color:#16365c';
-        time.textContent='Время выполнения: '+duration;
-        host.firstElementChild.appendChild(time);
-        const button=document.createElement('button');
-        button.type='button';
-        button.style.cssText='display:block;margin:16px auto 0;padding:13px 22px;max-width:100%;border:0;border-radius:10px;background:#17499b;color:white;font:bold 17px Arial;cursor:pointer';
-        button.textContent='Скачать карточку итогов';
-        host.appendChild(button);
-        const status=document.createElement('div');
-        status.setAttribute('role','status');
-        host.appendChild(status);
-        button.onclick=()=>{try{
-            const date=new Date(data.finished).toLocaleString('ru-RU');
-            const rows=data.rows.map((r,i)=>({num:String(r.taskNum || i+1),status:r.status,topic:r.topic || ''}));
-            const allRows=rows.concat(data.manualTasks).sort((a,b)=>Number(a.num)-Number(b.num));
+        if (!host || host.querySelector('.ege-student-report')) return;
+        const panel = document.createElement('section');
+        panel.className = 'ege-student-report';
+        panel.style.cssText = 'margin-top:22px;padding:16px;border:1px solid #c7d2e4;border-radius:10px;background:#f7faff;text-align:left;font:16px/1.5 Arial,sans-serif;color:#17355c;overflow-wrap:anywhere';
+        const make = (tag, text, parent) => { const x=document.createElement(tag); x.textContent=text; parent.appendChild(x); return x; };
+        make('p','Шкатулка математических интерактивов',panel).style.cssText='font-weight:600;margin:0 0 8px';
+        make('h3','Передать результат учителю',panel);
+        const note=make('p', 'Отчёт создаётся на вашем устройстве без имени и почты ученика. Генератор не отправляет его автоматически. Поделитесь результатом через доступное приложение или скопируйте отчёт в переписку с учителем.',panel);
+        note.style.fontSize='14px';
+        const duration=String(Math.floor(data.seconds/60)).padStart(2,'0')+':'+String(data.seconds%60).padStart(2,'0');
+        const date=new Date(data.finished).toLocaleString('ru-RU');
+        const rows=data.rows.map((r,i)=>({num:String(r.taskNum||i+1),status:r.status,topic:String(r.topic||'')}));
+        const manual=(data.manualTasks||[]).map(String);
+        const groups=[['correct','Верно'],['wrong','Неверно'],['empty','Не решено']];
+        const list=kind=>rows.filter(r=>r.status===kind).map(r=>r.num).join(', ')||'—';
+        const summaries=groups.map(([kind,label])=>label+': '+list(kind));
+        if(manual.length) summaries.push('Ручная проверка: '+manual.join(', '));
+        const total=`Верно: ${data.correct} из ${rows.length}; неверно: ${data.wrong}; не решено: ${data.empty}`;
+        const second=manual.length?'Вторая часть: '+manual.length+' заданий. Оценка по полному решению учителем.':'';
+        make('p','Номера заданий в выданном варианте:',panel).style.fontWeight='bold';
+        summaries.forEach(line=>make('p',line,panel).style.margin='4px 0');
         const diagnosticRows=rows.filter(r=>r.status==='wrong'||r.status==='empty');
-        const diagnosticLines=diagnosticRows.filter(r=>r.topic).map(r=>'№ '+r.num+' — '+(r.topic||'Повторить тему задания')+(r.status==='empty'?' (нет ответа)':' (ошибка)'));
+        const diagnosticLines=diagnosticRows.map(r=>'№ '+r.num+' — '+(r.topic||'Повторить тему задания')+(r.status==='empty'?' (нет ответа)':' (ошибка)'));
+        const grid=make('div','',panel);grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(48px,1fr));gap:6px;margin:12px 0';
+        const diagColors={correct:'#d6efdf',wrong:'#f9dada',empty:'#e3e7ec',manual:'#dbeafe'};
+        const diagMarks={correct:'✓',wrong:'✗',empty:'—',manual:'Р'};
+        rows.concat(manual.map(num=>({num,status:'manual'}))).sort((a,b)=>Number(a.num)-Number(b.num)).forEach(r=>{const cell=make('div',r.num+' '+(diagMarks[r.status]||'?'),grid);cell.style.cssText='text-align:center;padding:7px 2px;border-radius:6px;font-weight:600;background:'+(diagColors[r.status]||'#eee');});
+        if(diagnosticLines.length){make('h3','Рекомендуем повторить',panel).style.margin='14px 0 6px';diagnosticLines.forEach(line=>make('p',line,panel).style.margin='4px 0');}else if(rows.length){make('p','Все проверяемые задания решены верно!',panel);}
+        if(manual.length)make('p','Вторая часть: оценка только по полному решению.',panel).style.fontSize='14px';
+        const actions=make('div','',panel); actions.style.cssText='display:flex;flex-wrap:wrap;gap:8px;margin-top:14px';
+        const status=make('p','',panel); status.setAttribute('role','status'); status.setAttribute('aria-live','polite');status.style.fontSize='14px';
+        const labels={correct:'верно',wrong:'неверно',empty:'не решено',manual:'ручная проверка'};
+        const allRows=rows.concat(manual.map(num=>({num,status:'manual'}))).sort((a,b)=>Number(a.num)-Number(b.num));
+        const details=allRows.map(r=>'№ '+r.num+' — '+(labels[r.status]||'не проверено'));
+        // Shared reports deliberately omit raw student inputs, which could contain personal data.
+        const header=['Шкатулка математических интерактивов','Результат самостоятельной работы',data.title,'Дата: '+date,'Время выполнения: '+duration,total,second].filter(Boolean);
+        const report=header.concat(['','Номера заданий в варианте:'],summaries,['','По заданиям:'],details,diagnosticLines.length?['','Рекомендуем повторить:',...diagnosticLines]:[]).join('\n');
+        const button=(text,fn)=>{const b=make('button',text,actions);b.type='button';b.style.cssText='padding:10px 14px;border:1px solid #235b8b;border-radius:7px;background:#235b8b;color:white;font:600 14px Arial,sans-serif;cursor:pointer';b.addEventListener('click',fn);return b;};
+        const copyReport=async()=>{try{if(!navigator.clipboard)throw Error();await navigator.clipboard.writeText(report);status.textContent='Отчёт скопирован. Вставьте его в сообщение учителю.';return true;}catch(e){let area=panel.querySelector('textarea');if(!area){area=document.createElement('textarea');area.readOnly=true;area.style.cssText='width:100%;box-sizing:border-box;min-height:130px;margin-top:10px';panel.appendChild(area);}area.value=report;area.focus();area.select();try{if(document.execCommand('copy')){status.textContent='Отчёт скопирован.';return true;}}catch(e){}status.textContent='Выделите текст отчёта и скопируйте вручную.';return false;}};
+        if (typeof navigator.share === 'function') button('Поделиться результатами',async()=>{
+            try {
+                await navigator.share({title:'Результат самостоятельной работы',text:report});
+                status.textContent='Меню отправки закрыто. Убедитесь, что сообщение отправлено учителю.';
+            } catch (error) {
+                if (error && error.name === 'AbortError') {
+                    status.textContent='Отправка отменена. Можно скопировать отчёт или скачать карточку.';
+                    return;
+                }
+                const copied=await copyReport();
+                status.textContent=copied?'Меню отправки недоступно. Отчёт скопирован — вставьте его в сообщение учителю.':'Не удалось открыть меню отправки. Скопируйте текст отчёта вручную.';
+            }
+        });
+        button('Скопировать отчёт',copyReport);
+        button('Скачать карточку PNG',()=>{try{
             const canvas=document.createElement('canvas');canvas.width=900;
             const cols=7, gridRows=Math.ceil(allRows.length/cols);canvas.height=390+gridRows*66+(diagnosticLines.length?42+diagnosticLines.length*32:0);
             const ctx=canvas.getContext('2d');ctx.fillStyle='#f4f7fb';ctx.fillRect(0,0,canvas.width,canvas.height);
-            ctx.fillStyle='#16365c';ctx.font='bold 25px Arial';ctx.fillText('Шкатулка математических интерактивов',36,38,828);ctx.font='bold 34px Arial';ctx.fillText('Результат работы',36,94);ctx.font='24px Arial';ctx.fillText(data.title,36,132,828);ctx.font='20px Arial';ctx.fillText(date+'  ·  Время выполнения: '+duration,36,166,828);
-            ctx.fillStyle='#187343';ctx.font='bold 48px Arial';ctx.fillText(rows.length ? data.correct+' / '+rows.length : 'Ручная проверка',36,225);ctx.fillStyle='#16365c';ctx.font='21px Arial';ctx.fillText('Неверно: '+data.wrong+'     Не решено: '+data.empty+'     На проверку: '+data.manualTasks.length,36,261,828);ctx.font='18px Arial';
+            ctx.fillStyle='#16365c';ctx.font='bold 25px Arial';ctx.fillText('Шкатулка математических интерактивов',36,38,828);ctx.font='bold 34px Arial';ctx.fillText('Результат работы',36,94);ctx.font='24px Arial';ctx.fillText(data.title,36,132,828);ctx.font='20px Arial';ctx.fillText(date+'  ·  Время: '+duration,36,166,828);
+            ctx.fillStyle='#187343';ctx.font='bold 48px Arial';ctx.fillText(data.correct+' / '+rows.length,36,225);ctx.fillStyle='#16365c';ctx.font='21px Arial';ctx.fillText('Неверно: '+data.wrong+'     Не решено: '+data.empty,36,261,828);ctx.font='18px Arial';if(second)ctx.fillText(second,36,292,828);
             ctx.fillText('Номера заданий в варианте',36,322);ctx.fillText('+ верно     − неверно     · не решено     Р ручная проверка',36,350,828);
             const colors={correct:'#d6efdf',wrong:'#f9dada',empty:'#e3e7ec',manual:'#dbeafe'};const marks={correct:'+',wrong:'−',empty:'·',manual:'Р'};
             allRows.forEach((row,i)=>{const x=36+i%cols*119,y=366+Math.floor(i/cols)*66;ctx.fillStyle=colors[row.status]||'#e3e7ec';ctx.fillRect(x,y,110,54);ctx.fillStyle='#16365c';ctx.font='bold 22px Arial';ctx.fillText('№ '+row.num+'  '+(marks[row.status]||'?'),x+8,y+33,94);});
             if(diagnosticLines.length){const y=390+gridRows*66;ctx.font='bold 23px Arial';ctx.fillText('Рекомендуем повторить',36,y,828);ctx.font='20px Arial';diagnosticLines.forEach((line,i)=>ctx.fillText(line,36,y+32*(i+1),828));}
-            const a=document.createElement('a');a.download='Карточка_итогов.png';a.href=canvas.toDataURL('image/png');document.body.appendChild(a);a.click();a.remove();status.textContent='';
-        }catch(e){status.textContent='Не удалось скачать карточку. Попробуйте ещё раз.';}};
+            const a=document.createElement('a');a.download='Результат_работы.png';a.href=canvas.toDataURL('image/png');document.body.appendChild(a);a.click();a.remove();status.textContent='Карточка подготовлена. Если скачивание не началось, используйте копирование отчёта.';
+        }catch(e){status.textContent='Не удалось создать карточку. Скопируйте отчёт.';}});
+        host.appendChild(panel);
     }
+
     async function downloadStudentHTML() {
         if (!currentInteractiveHTML) { alert("Сначала сгенерируйте вариант!"); return; }
         const button = document.querySelector('button[onclick="downloadStudentHTML()"]');
@@ -2422,9 +2417,10 @@
         let customBg = getSelectedCustomBg();
         let timerValue = document.getElementById("timer-input").value;
         let customBgRule = '';
-        if (theme === 'custom' && customBg) { customBgRule = `.bg-custom { background: #f4f7f6 url('${customBg}') center top / cover no-repeat fixed !important; }`; theme = 'custom'; }
+        if (theme === 'custom' && customBg) { customBgRule = `.bg-custom { background: #f4f7f6 url('${customBg.replace(/[\\'<>\r\n]/g, c => '\\' + c.charCodeAt(0).toString(16) + ' ')}') center top / cover no-repeat fixed !important; }`; theme = 'custom'; }
 
         let teacherName = document.getElementById('teacher-name').value.trim();
+        teacherName = teacherName.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         let sig = "";
         if (document.getElementById('toggle-signature').checked && teacherName !== '') {
             let verb = (document.getElementById('teacher-gender').value === 'male') ? 'подготовил' : 'подготовила';
@@ -2440,32 +2436,17 @@
             ''
         );
         
-        const mathConfig = {
-            startup: {typeset: false},
-            tex: {
-                inlineMath: [['$', '$'], ['\\(', '\\)']],
-                processEscapes: true,
-                macros: {
-                    tg: '\\operatorname{tg}',
-                    ctg: '\\operatorname{ctg}',
-                    arctg: '\\operatorname{arctg}',
-                    arcctg: '\\operatorname{arcctg}'
-                }
-            },
-            chtml: {adaptiveCSS: false},
-            options: {skipHtmlTags: {'[+]': ['mjx-container']}}
-        };
-        const studentMath = await egeRenderStudentMath(studentInteractiveHTML, mathConfig.tex);
+        const mathConfig = {"tex": {"inlineMath": [["$", "$"], ["\\(", "\\)"]], "processEscapes": true, "macros": {"tg": "\\operatorname{tg}", "ctg": "\\operatorname{ctg}", "arctg": "\\operatorname{arctg}", "arcctg": "\\operatorname{arcctg}"}}, "chtml": {"adaptiveCSS": false}};
         let html = `<!DOCTYPE html>
-<html>
+<html lang="ru">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>Интерактив</title>
-    <base href="https://svetlana18011991.github.io/generator11prof/">
+    <base href="${new URL('./', window.location.href).href}">
     <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&display=swap" rel="stylesheet">
     <script>window.MathJax=${JSON.stringify(mathConfig)};${window.SCRIPT_END}
     ${egeOfflineMathJaxHTML()}
-    <style>${studentMath.styles}</style>
     <style>
         body{font-family:sans-serif;margin:0;padding:0;background:#f4f7f6;color:#333;}
         .theme-wrapper{min-height:100vh;padding:40px 20px;}
@@ -2499,7 +2480,7 @@
         <div class="paper">
             <h1 style="text-align: center; color: #003399; border-bottom: 2px solid #ff8c00; padding-bottom: 15px; margin-top:0;">${variantTitle}</h1>
             ${sig}
-            ${studentMath.html}
+            ${studentInteractiveHTML}
             <button id="btn-check" onclick="checkAll()" style="display:block; width:100%; padding:15px; font-size:18px; font-weight:bold; background:#ff8c00; color:#fff; border:none; border-radius:8px; cursor:pointer; margin-top:30px; transition:0.3s;">ПОДВЕСТИ ИТОГИ</button>
             <div id="res-box" style="display:none; text-align:center; margin-top:30px; padding:20px; background:rgba(255,255,255,0.9); border:2px dashed #003399; border-radius:8px; font-size:1.2em; font-weight:bold;"></div>
         </div>
@@ -2515,6 +2496,9 @@
     <script>
         ${window.CANVAS_LOGIC_SCRIPT}
         const SHOW_CORRECT_ON_ERROR = ${showCorrectOnError};
+        const EGE_REPORT_STARTED = Date.now();
+        const EGE_REPORT_TITLE = ${JSON.stringify(String(variantTitle)).replace(/</g,'\\u003c')};
+        ${egeStudentReport.toString()}
         let timerInterval; let timeLimit = ${timerValue} * 60; let timeSpent = 0; let isCountdown = timeLimit > 0;
 
         function setFeedback(taskNum, status, correctAns) {
@@ -2578,8 +2562,6 @@
         }
 
         // --- ПОДВЕДЕНИЕ ОБЩИХ ИТОГОВ ---
-        ${egeLinkReport.toString()}
-        const reportStartTime=Date.now();
         function checkAll() {
             if (timerInterval) clearInterval(timerInterval);
             let c = 0, ic = 0, e = 0;
@@ -2601,7 +2583,7 @@
                     ic++; status = 'wrong'; input.style.background = '#ffebee'; input.style.borderColor = '#f44336'; input.style.color = '#b71c1c'; 
                     setFeedback(taskNum, 'wrong', r);
                 }
-                taskStatistics.push({ taskNum, studentAnswer, correctAnswer: r, status });
+                taskStatistics.push({ taskNum, studentAnswer, correctAnswer: r, status, topic: input.closest('.generated-task-block')?.getAttribute('data-diagnostic-topic') || '' });
                 input.readOnly = true;
             });
 
@@ -2623,7 +2605,7 @@
                 let rowBg = index % 2 === 0 ? '#ffffff' : '#f7f9fc';
 
                 tableRows += '<tr style="background:' + rowBg + ';">' +
-                    '<td style="padding:11px 10px; border:1px solid #d7deea; text-align:center; font-weight:bold; color:#003399;">' + (index + 1) + '</td>' +
+                    '<td style="padding:11px 10px; border:1px solid #d7deea; text-align:center; font-weight:bold; color:#003399;">' + escapeHTML(item.taskNum || index + 1) + '</td>' +
                     '<td style="padding:11px 10px; border:1px solid #d7deea; text-align:center;">' + shownAnswer + '</td>' +
                     correctCell +
                     '<td style="padding:11px 10px; border:1px solid #d7deea; text-align:center;"><span style="display:inline-block; min-width:105px; padding:6px 10px; border-radius:999px; background:' + statusBg + '; color:' + statusColor + '; font-weight:bold; white-space:nowrap;">' + statusIcon + ' ' + statusText + '</span></td>' +
@@ -2661,15 +2643,8 @@
                 '<div style="min-width:120px; padding:10px 14px; border-radius:8px; background:#f5f5f5; color:#555;"><b>Не решено:</b> ' + e + '</div>' + secondPartBadge +
             '</div>' + detailsHTML;
             document.getElementById('res-box').style.display = 'block';
-            const finished=Date.now();
-            const manualTasks=secondPartTasks.map((task,i)=>({
-                num: (task.querySelector('.second-part-final-answer')?.id || '').split('-').pop() || taskStatistics.length+i+1,
-                status:'manual'
-            }));
-            egeLinkReport({title:document.querySelector('h1')?.textContent.trim() || 'ЕГЭ. Профильная математика',
-                finished,seconds:Math.max(0,Math.floor((finished-reportStartTime)/1000)),
-                correct:c,wrong:ic,empty:e,rows:taskStatistics,manualTasks});
             document.getElementById('btn-check').style.display = 'none';
+            egeStudentReport({title:EGE_REPORT_TITLE,finished:Date.now(),seconds:Math.max(0,Math.floor((Date.now()-EGE_REPORT_STARTED)/1000)),correct:c,wrong:ic,empty:e,manualTasks:secondPartTasks.map(task=>task.getAttribute('data-variant-number')).filter(Boolean),rows:taskStatistics});
             
             // Открываем все доступные разборы в конце
             document.querySelectorAll('.btn-help').forEach(btn => btn.style.display = 'inline-flex');
@@ -2678,6 +2653,37 @@
 </body>
 </html>`;
 
+        // Пробный режим «ссылка»: тот же ученический HTML, но открыть его
+        // в браузере вместо скачивания. Сетевые изображения остаются URL,
+        // так как вариант уже открыт на сайте и не требует автономности.
+        if (window.__EGE_LINK_STUDENT_VIEWER === true) {
+            html = html.replace('</style>', `
+        .generated-task-block, .generated-task-block .task-copy,
+        .generated-task-block .task-copy p { min-width:0; max-width:100%; white-space:normal; overflow-wrap:anywhere; }
+        .generated-task-block .task-copy img { max-width:100%; height:auto; }
+        .generated-task-block .task-copy mjx-container[display="true"] { max-width:100%; overflow-x:auto; }
+        @media(max-width:760px){
+            html,body{max-width:100%;}
+            .theme-wrapper{padding:12px 6px!important;box-sizing:border-box;}
+            .paper{width:100%!important;max-width:100%!important;box-sizing:border-box;
+                margin:0!important;padding:20px 12px!important;}
+            .generated-task-block, .task-copy{min-width:0!important;max-width:100%;overflow-wrap:anywhere;}
+            .generated-task-block>div[style*="display:flex"]{flex-wrap:wrap!important;}
+            .generated-task-diagram{min-width:0!important;max-width:100%!important;}
+            .generated-task-diagram svg{max-width:100%!important;height:auto;}
+            img{max-width:100%;height:auto;}
+            .ans-box{max-width:100%!important;box-sizing:border-box;}
+            .timer-bar{padding:0 4px;box-sizing:border-box;}
+        }
+        </style>`);
+            document.open();
+            document.write(html);
+            document.close();
+            // DOM ученической страницы может быть ещё в процессе парсинга,
+            // поэтому вызывающая функция проверяет флаг, а не элементы страницы.
+            window.__EGE_LINK_STUDENT_VIEWER_RENDERED = true;
+            return;
+        }
         const imageExport = await egeEmbedExportImages(html);
         html = imageExport.html;
         let blob = new Blob([html], {type:"text/html;charset=utf-8"});
@@ -3308,7 +3314,7 @@
     };
     if (!window.MathJax?.startup?.promise && blocks.some(bad)) {
         const script = document.createElement('script');
-        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/' + 'tex-mml-chtml.js';
+        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/' + 'tex-mml-svg.js';
         await limit(new Promise((resolve,reject) => {
             script.onload = resolve;
             script.onerror = reject;
@@ -3331,7 +3337,7 @@
             } catch(e) {
                 console.error(e);
                 window.__egePDFError = "Не удалось подготовить формулы или страницы. Проверьте подключение и повторите печать.";
-                alert(window.__egePDFError);
+                
                 return;
             }
             window.print();
@@ -3348,14 +3354,7 @@
             alert('Не удалось подготовить рисунки для печати: ' + error.message + '\nПроверьте, что файл derivative_print_assets.js добавлен на сайт.');
             return;
         }
-        let b = new Blob([printHtml], { type: "text/html;charset=utf-8" });
-        let a = document.createElement("a");
-        a.href = URL.createObjectURL(b);
-        a.download = "Вариант_Печать_Графики_OK.html";
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(a.href);
+        return window.egeDownloadReadyPrintPdf(printHtml, withFields ? 'Вариант_С_полями.pdf' : 'Вариант_Компактно.pdf');
     }
 
     function downloadAnswers() {
