@@ -1,0 +1,78 @@
+name: Publish EGE with 21-day versions
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '41 3 * * *'
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: ege-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+      - name: Build current and preserved student versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SITE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          set -euo pipefail
+          previous_info=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ege-pages.yml/runs?status=success&per_page=1" --jq '[.workflow_runs[0] | (.id // "" | tostring), (.head_sha // "")] | join(" ")')
+          read -r previous_id previous_sha <<< "$previous_info"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || { echo 'A newer push exists; its publishing run will deploy.'; exit 1; }
+          args=()
+          node --check ege_full_variants.js
+          node --check pdf_export.js
+          node tests/student-report.test.cjs
+          node tests/link-router.test.cjs
+          node tests/link-trial.test.cjs
+          if [[ -n "$previous_id" ]]; then
+            # Use the manifest saved by the last successful deployment, not a
+            # potentially stale or temporarily unavailable public CDN URL.
+            if gh run download "$previous_id" --repo "$GITHUB_REPOSITORY" --name ege-release-state --dir "$RUNNER_TEMP/ege-previous"; then
+              test -s "$RUNNER_TEMP/ege-previous/ege-release.json"
+              args+=(--previous-json "$RUNNER_TEMP/ege-previous/ege-release.json")
+            else
+              echo 'Previous state artifact unavailable; attempting public manifest.'
+            fi
+          fi
+          python3 ege_versions/build.py --out "$RUNNER_TEMP/ege-site" --base-url "$SITE_URL" --previous-sha "$previous_sha" "${args[@]}"
+          test -s "$RUNNER_TEMP/ege-site/v.html"
+          test -s "$RUNNER_TEMP/ege-site/free.html"
+          mkdir -p "$RUNNER_TEMP/ege-state"
+          cp "$RUNNER_TEMP/ege-site/ege-release.json" "$RUNNER_TEMP/ege-state/ege-release.json"
+      - name: Save release state for future publications
+        uses: actions/upload-artifact@v4
+        with:
+          name: ege-release-state
+          path: ${{ runner.temp }}/ege-state/ege-release.json
+          retention-days: 90
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          name: github-pages-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ege-site
+      - name: Allow Pages artifact metadata to become available
+        run: sleep 15
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
