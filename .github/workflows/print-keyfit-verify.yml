@@ -1,0 +1,19 @@
+name: Verify printed answer tables
+on:
+  push:
+    branches: [KEYFIT-VERIFY-2026-12-20]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --check ege_full_variants.js
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/keyfit-math" mathjax@3.2.2
+          pip install playwright pypdf
+          python -m playwright install --with-deps chromium
+      - run: python3 tests/print-keyfit-browser.py "$RUNNER_TEMP/keyfit-math/node_modules/mathjax"

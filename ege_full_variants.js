@@ -449,6 +449,73 @@
             .replace(/&lt;br\s*\/?&gt;/gi, '<br>');
     }
 
+
+    // Table answers may contain a single very wide MathJax formula. Break only
+    // independent equations in a displayed list, preserving every separator.
+    function formatTableKeyAnswer(answer) {
+        return formatKeyAnswer(answer).replace(/\\\(([\s\S]*?)\\\)|\$([^$\n]+)\$/g, (original, parens, dollars) => {
+            const tex = parens ?? dollars;
+            if (!/^x\s*=/.test(tex.trim())) return original;
+            const parts = tex.split(/;\s*\\;\s*(?=x\s*=)/);
+            if (parts.length < 2) return original;
+            const open = parens !== undefined ? '\\(' : '$';
+            const close = parens !== undefined ? '\\)' : '$';
+            return parts.map((part, i) => open + part + (i < parts.length - 1 ? ';' : '') + close).join(' ');
+        });
+    }
+
+    // Runs in the downloaded print document, after MathJax. No clipping:
+    // shrink only individually oversized formulas and repeat table headers
+    // on a continuation sheet if unusually tall answers need more space.
+    function fitPrintKeyTables() {
+        const tables = [...document.querySelectorAll('table.ege-answer-table')];
+        for (const table of tables) {
+            for (const cell of table.querySelectorAll('td')) {
+                const style = getComputedStyle(cell);
+                const available = cell.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 2;
+                if (available <= 0) continue;
+                for (const math of cell.querySelectorAll('mjx-container, img.ege-pdf-math')) {
+                    for (let attempt = 0; attempt < 4; attempt++) {
+                        const rect = math.getBoundingClientRect();
+                        if (!rect.width || rect.width <= available) break;
+                        const scale = available / rect.width * .985;
+                        if (math.matches('img')) {
+                            math.style.setProperty('width', rect.width * scale + 'px', 'important');
+                            math.style.setProperty('height', rect.height * scale + 'px', 'important');
+                        } else {
+                            math.style.setProperty('font-size', parseFloat(getComputedStyle(math).fontSize) * scale + 'px', 'important');
+                        }
+                    }
+                }
+            }
+        }
+        for (const original of tables) {
+            let table = original;
+            let sheet = table.closest('.ege-keys-page, .ege-key-sheet');
+            if (!sheet) continue;
+            const areaFor = page => page.querySelector('.ege-keys-content') || page;
+            const overflows = page => {
+                const area = areaFor(page);
+                const last = area.querySelector('.ege-keys-note') || area.querySelector('table');
+                if (!last) return false;
+                const bottom = area.getBoundingClientRect().bottom - (parseFloat(getComputedStyle(area).paddingBottom) || 0);
+                return last.getBoundingClientRect().bottom > bottom - 1;
+            };
+            while (overflows(sheet) && table.tBodies[0].rows.length > 1) {
+                const next = sheet.cloneNode(true);
+                const nextTable = next.querySelector('table.ege-answer-table');
+                const nextBody = nextTable.tBodies[0];
+                nextBody.replaceChildren();
+                sheet.after(next);
+                const body = table.tBodies[0];
+                while (overflows(sheet) && body.rows.length > 1) nextBody.prepend(body.rows[body.rows.length - 1]);
+                if (!nextBody.rows.length) {next.remove(); break;}
+                sheet = next;
+                table = nextTable;
+            }
+        }
+    }
+
     function buildPrintKeys(entries) {
         if (window.egeGenerationMode !== 'full' || !entries.length ||
             !entries.every(e => e.tasks && e.tasks.length === examStructure.taskCount)) return '';
@@ -459,7 +526,7 @@
             const rows = activeTaskIds.map((tid, i) => {
                 const cells = group.map(e => {
                     const task = e.tasks.find(t => String(t.taskTid || '') === tid);
-                    return `<td>${formatKeyAnswer(task ? task.answer : '—')}</td>`;
+                    return `<td>${formatTableKeyAnswer(task ? task.answer : '—')}</td>`;
                 }).join('');
                 return `<tr><th scope="row">${i + 1}</th>${cells}</tr>`;
             }).join('');
@@ -467,7 +534,7 @@
                 <header class="ege-exam-header"><strong>ЕГЭ · профильная математика</strong><strong>Ключи ответов</strong></header>
                 <section class="ege-keys-content"><h1>Ответы к полным вариантам ЕГЭ</h1>
                 <p>Варианты №${start + 1}–${start + group.length} · задания 1–${examStructure.taskCount}</p>
-                <table><thead><tr><th>№ задания</th>${columnHeads}</tr></thead>
+                <table class="ege-answer-table"><thead><tr><th>№ задания</th>${columnHeads}</tr></thead>
                 <tbody>${rows}</tbody></table>
                 <div class="ege-keys-note">В заданиях ${examStructure.secondPartFirst}–${examStructure.taskCount} приведены итоговые ответы, если они указаны в базе. Развёрнутое решение проверяет учитель.</div></section>
                 <footer class="ege-exam-footer"><span class="ege-exam-brand">Шкатулка математических интерактивов · <a href="https://shkatulka.sistema-math.ru/" target="_blank" rel="noopener noreferrer">https://shkatulka.sistema-math.ru/</a></span><span>Ключи ответов</span></footer>
@@ -535,8 +602,10 @@
             .ege-keys-content h1{text-align:center;font-size:14pt;margin:0 0 2mm;}
             .ege-keys-content p{text-align:center;font-size:10pt;margin:0 0 3mm;}
             .ege-keys-content table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:9.5pt;line-height:1.12;}
-            .ege-keys-content th,.ege-keys-content td{border:.5pt solid #888;padding:1mm 1.5mm;vertical-align:middle;text-align:center;overflow-wrap:anywhere;}
+            .ege-keys-content th,.ege-keys-content td{border:.5pt solid #888;padding:.7mm 1.3mm;vertical-align:middle;text-align:center;overflow-wrap:anywhere;}
             .ege-keys-content thead th{font-weight:700;background:#f5f5f5;}
+            .ege-answer-table thead th:first-child{width:9%;}
+            .ege-answer-table td mjx-container,.ege-answer-table td img.ege-pdf-math{display:inline-block;max-width:none;}
             .ege-keys-content tbody th{font-weight:700;background:#fafafa;}
             .ege-keys-content tr{break-inside:avoid;page-break-inside:avoid;}
             .ege-keys-note{font-size:8pt;margin-top:3mm;color:#555;}
@@ -552,6 +621,8 @@
             ${pages}<script>(async function(){try{if(window.MathJax&&MathJax.startup)await MathJax.startup.promise;
                 await Promise.all([...document.images].map(img=>img.complete?Promise.resolve():new Promise(resolve=>{img.onload=resolve;img.onerror=resolve;setTimeout(resolve,3500);})));}
                 catch(e){console.error(e);} (${paginatePrintPages.toString()})();
+                await (document.fonts ? document.fonts.ready : Promise.resolve());
+                window.egeFitPrintKeyTables = ${fitPrintKeyTables.toString()}; window.egeFitPrintKeyTables();
                 setTimeout(function(){window.print();},400);
             })();<\/script></body></html>`;
     }
@@ -628,12 +699,12 @@
             const columns = slice.map((_, i) => `<th>Вариант №${start + i + 1}</th>`).join('');
             const rows = activeTaskIds.map((tid, taskIndex) => `<tr><th>${taskIndex + 1}</th>${slice.map(v => {
                 const task = v.tasks.find(t => String(t.taskTid || '') === tid);
-                return `<td>${formatKeyAnswer(task ? task.answer : '—')}</td>`;
+                return `<td>${formatTableKeyAnswer(task ? task.answer : '—')}</td>`;
             }).join('')}</tr>`).join('');
-            htmlRows.push(`<section><h2>Ответы к вариантам №${start + 1}–${start + slice.length}</h2><table><thead><tr><th>№</th>${columns}</tr></thead><tbody>${rows}</tbody></table></section>`);
+            htmlRows.push(`<section class="ege-key-sheet"><h2>Ответы к вариантам №${start + 1}–${start + slice.length}</h2><table class="ege-answer-table"><thead><tr><th>№</th>${columns}</tr></thead><tbody>${rows}</tbody></table></section>`);
         }
         const html = `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>ЕГЭ · ключи</title>
-            <style>@page{size:A4 landscape;margin:12mm}body{font:12pt/1.25 'Times New Roman',serif;color:#111;margin:15px}section{break-after:page;page-break-after:always}section:last-child{break-after:auto}h2{text-align:center;font-size:16pt}table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:.6pt solid #888;padding:2mm;overflow-wrap:anywhere;text-align:center}thead th{background:#eee}td{font-size:10pt}</style></head><body>${htmlRows.join('')}<script>window.MathJax={tex:{inlineMath:[['$','$'],['\\\\(','\\\\)']]}};<\/script><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"><\/script></body></html>`;
+            <style>@page{size:A4 landscape;margin:12mm}body{font:12pt/1.25 'Times New Roman',serif;color:#111;margin:15px}section{break-after:page;page-break-after:always}section.ege-key-sheet{box-sizing:border-box;width:265mm;height:186mm;margin:0 auto}section:last-child{break-after:auto}h2{text-align:center;font-size:16pt}table{border-collapse:collapse;width:100%;table-layout:fixed}th,td{border:.6pt solid #888;padding:.8mm 1.3mm;overflow-wrap:anywhere;text-align:center}thead th{background:#eee}td{font-size:10pt}.ege-answer-table thead th:first-child{width:9%}.ege-answer-table td mjx-container,.ege-answer-table td img.ege-pdf-math{display:inline-block;max-width:none}</style></head><body>${htmlRows.join('')}<script>window.MathJax={tex:{inlineMath:[['$','$'],['\\\\(','\\\\)']]}};<\/script><script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"><\/script><script>window.egeFitPrintKeyTables = ${fitPrintKeyTables.toString()}; window.__egeKeyLayoutReady=(async function(){if(window.MathJax&&MathJax.startup)await MathJax.startup.promise;await (document.fonts?document.fonts.ready:Promise.resolve());window.egeFitPrintKeyTables();})();<\/script></body></html>`;
         printDownload(html, 'ЕГЭ_Ключи_к_' + batch.length + '_вариантам.html');
     };
 })();
