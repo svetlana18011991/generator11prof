@@ -85,6 +85,8 @@ with sync_playwright() as pw:
         from io import BytesIO
         pdf=PdfReader(BytesIO(page.pdf(prefer_css_page_size=True,print_background=True)))
         assert len(pdf.pages)>=1
+        if mode=='keys':assert len(pdf.pages)==len(checked),(len(pdf.pages),len(checked))
+        assert all(p.extract_text().strip() for p in pdf.pages), 'Blank printed page'
         assert all(float(p.mediabox.width)>float(p.mediabox.height) for p in pdf.pages)
         print('PASS original CHTML native PDF',mode,'all 19 rows and 4 columns; pages:',len(pdf.pages),flush=True)
         page.close()
