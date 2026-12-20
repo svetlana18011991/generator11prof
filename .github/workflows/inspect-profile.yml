@@ -1,0 +1,23 @@
+name: inspect-profile
+on:
+  push:
+    branches: [profile-migration-20261220]
+    paths: ['.github/workflows/inspect-profile.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          set -eu
+          git fetch --no-tags https://github.com/svetlana18011991/copygeneratorprof.git 10fa56ca96822a42565087fccc68712931bd8dac
+          src=FETCH_HEAD
+          git diff --name-status HEAD $src |head -100
+          git ls-tree -r --name-only $src .github ege_versions
+          git ls-tree -r --name-only HEAD .github
+          git diff --stat HEAD $src -- ege_full_variants.js index.html
+          git grep -Il copygeneratorprof $src -- '*.js' '*.html' '*.py' '*.yml'
