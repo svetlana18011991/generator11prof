@@ -1,5 +1,97 @@
 <?php
 declare(strict_types=1);
+// CLI-only one-time preparation; originals stay intact outside the document root.
+function prepareOptimizedBank(): void {
+    $home = __DIR__;
+    $source = realpath($home . '/generator11prof-reg-test');
+    $state = $home . '/prof-test-state';
+    $final = $state . '/optimized-v1';
+    if (!$source || !is_file($source . '/index.html') || !is_dir($state)) throw new RuntimeException('Source or private state missing');
+    if (is_dir($final)) throw new RuntimeException('optimized-v1 already exists; no files replaced');
+    $temp = $state . '/optimized-tmp-' . bin2hex(random_bytes(6));
+    umask(0077);
+    if (!mkdir($temp, 0700) || !mkdir($temp.'/images', 0700)) throw new RuntimeException('Cannot create optimization directory');
+    ini_set('memory_limit', '512M');
+    ini_set('pcre.backtrack_limit', '100000000');
+    $html = file_get_contents($source.'/index.html');
+    preg_match_all('~<script defer src="([^"<>]+)"></script>~', $html, $matches);
+    $bank=[]; $start=false;
+    foreach ($matches[1] as $src) {
+        $name = explode('?', $src, 2)[0];
+        if ($name==='battle_template.js') $start=true;
+        if ($start) $bank[]=$src;
+        if ($name==='ege_exam_structure.js') break;
+    }
+    if(count($bank)<30 || !str_starts_with(end($bank), 'ege_exam_structure.js')) throw new RuntimeException('Unexpected script list');
+    $mapFiles=['task8_extra_images.js','task11_images_1.js','task11_images_2.js','task11_extra_images.js','task9.js'];
+    $types=['jpeg'=>'jpg','jpg'=>'jpg','png'=>'png','webp'=>'webp','gif'=>'gif'];
+    $count=0; $oldSize=0; $newSize=0; $entries=[];
+    foreach($bank as $src) {
+        $name=explode('?', $src, 2)[0];
+        if(!preg_match('~^[a-zA-Z0-9_]+\.js$~D',$name))throw new RuntimeException('Unexpected file name');
+        $js=file_get_contents($source.'/'.$name);
+        if($js===false||$js==='')throw new RuntimeException('Cannot read '.$name);
+        // Bundle retains separate script execution scopes, as in the original HTML.
+        if(str_contains($js,'document.currentScript')||str_contains($js,'import.meta'))throw new RuntimeException('Script requires its own URL: '.$name);
+        $oldSize+=strlen($js);
+        if(in_array($name,$mapFiles,true)) {
+            $n=0;
+            $js=preg_replace_callback('~data:image/(jpeg|jpg|png|webp|gif);base64,([A-Za-z0-9+/=]++)~',function($m)use($types,$temp,&$count,&$n){
+                $bytes=base64_decode($m[2],true);
+                if($bytes===false||$bytes==='')throw new RuntimeException('Invalid encoded image');
+                $ext=$types[$m[1]];
+                $imageInfo=@getimagesizefromstring($bytes);
+                if(!$imageInfo || !in_array($imageInfo['mime'],['image/jpeg','image/png','image/webp','image/gif'],true))throw new RuntimeException('Invalid image bytes');
+                $mime=['jpg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp','gif'=>'image/gif'];
+                if($imageInfo['mime']!==$mime[$ext])throw new RuntimeException('Inconsistent image MIME');
+                $file=hash('sha256',$bytes).'.'.$ext;
+                if(!is_file($temp.'/images/'.$file)&&file_put_contents($temp.'/images/'.$file,$bytes)!==strlen($bytes))throw new RuntimeException('Cannot write drawing');
+                $n++;$count++;
+                return 'https://test-prof.sistema-math.ru/reg-image/'.$file;
+            },$js);
+            if($js===null||$n<1)throw new RuntimeException('No drawings extracted: '.$name);
+            echo $name.': '.$n." drawings\n";
+        }
+        $newSize+=strlen($js);
+        $entries[]=[$name,$js];
+    }
+    if($count<100 || count(array_intersect($mapFiles,array_column($entries,0)))!==count($mapFiles))throw new RuntimeException('Incomplete drawing extraction');
+    $payload=json_encode($entries,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR);
+    $bundle='(function(entries){for(const [name,code] of entries){const script=document.createElement("script");script.text=code+"\\n//# sourceURL="+name;document.head.appendChild(script);script.remove();}})('.$payload.');';
+    if(file_put_contents($temp.'/bank.js',$bundle)!==strlen($bundle))throw new RuntimeException('Cannot save bank');
+    // Scale only the portrait, never the mathematical drawings.
+    $photo=$source.'/photo.jpg'; $thumb=$temp.'/photo.jpg';
+    if(is_file($photo)&&function_exists('exec')) {
+        $out=[];$code=1;
+        @exec('convert '.escapeshellarg($photo).' -auto-orient -resize '.escapeshellarg('720x720>').' -strip -quality 85 '.escapeshellarg($thumb).' 2>/dev/null',$out,$code);
+        if($code!==0||!is_file($thumb))@unlink($thumb);
+    }
+    if(is_file($photo)&&!is_file($thumb)&&function_exists('imagecreatefromjpeg')) {
+        $im=@imagecreatefromjpeg($photo);
+        if($im!==false){
+            $exif=function_exists('exif_read_data')?@exif_read_data($photo):false;
+            $orientation=(int)($exif['Orientation']??1);
+            if(in_array($orientation,[2,4,5,7],true))imageflip($im,in_array($orientation,[2,5,7],true)?IMG_FLIP_HORIZONTAL:IMG_FLIP_VERTICAL);
+            $angle=[3=>180,5=>-90,6=>-90,7=>90,8=>90][$orientation]??0;
+            if($angle){$rotated=imagerotate($im,$angle,0);if($rotated!==false){imagedestroy($im);$im=$rotated;}}
+            $w=imagesx($im);$h=imagesy($im);$scale=min(1,720/max($w,$h));
+            $small=imagescale($im,max(1,(int)round($w*$scale)),max(1,(int)round($h*$scale)),IMG_BICUBIC_FIXED);
+            if($small!==false){imagejpeg($small,$thumb,85);imagedestroy($small);}imagedestroy($im);
+        }
+    }
+    if(is_file($thumb)&&(!@getimagesize($thumb)||filesize($thumb)>=filesize($photo)))@unlink($thumb);
+    if(is_file($thumb))echo 'Portrait: '.filesize($photo).' -> '.filesize($thumb)." bytes\n";
+    else echo "Portrait unchanged (no working thumbnail converter)\n";
+    $manifest=json_encode(['scripts'=>$bank,'drawings'=>$count,'original_bytes'=>$oldSize,'bundle_bytes'=>strlen($bundle)],JSON_THROW_ON_ERROR);
+    if(file_put_contents($temp.'/manifest.json',$manifest)!==strlen($manifest)||!rename($temp,$final))throw new RuntimeException('Cannot activate optimized bank');
+    echo 'Bank: '.$oldSize.' -> '.strlen($bundle).' bytes ('.$count." drawings externalized)\n";
+    echo "OPTIMIZATION READY\n";
+}
+if(PHP_SAPI==='cli'){
+    if(($argv[1]??'')!=='--prepare')exit(2);
+    try{prepareOptimizedBank();exit(0);}catch(Throwable $e){fwrite(STDERR,$e->getMessage()."\n");exit(1);}
+}
+
 // Staging only. The repository and private state must NOT be inside any document root.
 ini_set('display_errors', '0');
 umask(0077);
@@ -13,6 +105,9 @@ function stop(int $status, string $msg): never {
 $home = dirname(__DIR__, 2);
 $source = realpath($home . '/generator11prof-reg-test');
 $state = $home . '/prof-test-state';
+$optimized = $state . '/optimized-v1';
+$manifest = is_file($optimized.'/manifest.json') ? json_decode((string)file_get_contents($optimized.'/manifest.json'), true) : null;
+$useOptimized = is_array($manifest) && is_file($optimized.'/bank.js') && is_array($manifest['scripts']??null);
 if (!$source || str_starts_with($source . '/', $home . '/www/') || !is_file($source . '/index.html')) stop(503, 'Закрытая папка генератора ещё не настроена.');
 if (is_link($state) || (!is_dir($state) && !mkdir($state, 0700, true))) stop(503, 'Не удалось создать закрытое хранилище.');
 if (!is_dir($state . '/sessions') && !mkdir($state . '/sessions', 0700)) stop(503, 'Не удалось создать хранилище сессий.');
@@ -141,7 +236,79 @@ if(in_array($path,['','index.php','index.html'],true)){
         // Preload small groups while the HTML parser is still active,
         // so their existing DOMContentLoaded listeners run normally.
         $scripts=[];
-        $html=preg_replace_callback('~<script defer src="([^"<>]+)"></script>~',function($m)use(&$scripts){$scripts[]=$m[1];return '';},$html);
+        $bankAdded=false;
+        $bankScripts=$useOptimized?array_fill_keys($manifest['scripts'],true):[];
+        $html=preg_replace_callback('~<script defer src="([^"<>]+)"></script>~',function($m)use(&$scripts,&$bankAdded,$bankScripts){
+            if(isset($bankScripts[$m[1]])){
+                if(!$bankAdded){$scripts[]='reg-bank.js?v=lazy1';$bankAdded=true;}
+                return '';
+            }
+            $scripts[]=$m[1];return '';
+        },$html);
+        if($useOptimized){
+            $inlineHelper=<<<'INLINEJS'
+// Resolve only the protected drawings actually referenced by this exported document.
+window.regInlineGeneratedImages = (() => {
+    const origin = location.origin;
+    const prefix = origin + '/reg-image/';
+    const escapeRegExp = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const forms = [prefix, encodeURIComponent(prefix), encodeURIComponent(encodeURIComponent(prefix))];
+    const patterns = forms.map(p => new RegExp(escapeRegExp(p) + '([a-f0-9]{64}\\.(?:jpg|png|webp|gif))', 'g'));
+    const exact = new Map();
+    let active = 0;
+    const queue = [];
+    function pump() {
+        while (active < 3 && queue.length) {
+            active++;
+            const job = queue.shift();
+            job.run().then(job.resolve, job.reject).finally(() => {active--; pump();});
+        }
+    }
+    function getImage(name) {
+        if (exact.has(name)) return exact.get(name);
+        const promise = new Promise((resolve, reject) => {
+            queue.push({resolve, reject, run: async () => {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 35000);
+                try {
+                    const response = await fetch(prefix + name, {credentials: 'same-origin', cache: 'no-cache', signal: controller.signal});
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    const blob = await response.blob();
+                    if (!/^image\//i.test(blob.type)) throw new Error('Ответ не является рисунком');
+                    return await new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = () => reject(new Error('Ошибка чтения рисунка'));
+                        reader.readAsDataURL(blob);
+                    });
+                } finally {clearTimeout(timer);}
+            }});
+            pump();
+        });
+        exact.set(name, promise);
+        promise.catch(() => exact.delete(name));
+        return promise;
+    }
+    return async function(html) {
+        if (typeof html !== 'string') return html;
+        const names = new Set();
+        for (const pattern of patterns) {for (const match of html.matchAll(pattern)) names.add(match[1]);}
+        if (!names.size) return html;
+        const images = new Map();
+        await Promise.all([...names].map(async name => images.set(name, await getImage(name))));
+        for (let i = 0; i < patterns.length; i++) {
+            html = html.replace(patterns[i], (_, name) => {
+                let data = images.get(name);
+                for (let j = 0; j < i; j++) data = encodeURIComponent(data);
+                return data;
+            });
+        }
+        return html;
+    };
+})();
+INLINEJS;
+            $html=str_replace('</body>','<script>'.$inlineHelper.'</script></body>',$html);
+        }
         $scriptList=json_encode($scripts,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR);
         $loader=<<<'JS'
 <div id="reg-load-status" role="status" style="position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#29231d;color:#ffb55e;border:1px solid #ff9800;border-radius:10px;padding:12px 18px;text-align:center;max-width:85vw">Загружаем банк заданий…</div>
@@ -195,13 +362,20 @@ $types=['js'=>'application/javascript; charset=UTF-8','css'=>'text/css; charset=
 $ext=strtolower(pathinfo($path,PATHINFO_EXTENSION));
 if($path==='free.html')$type='text/html; charset=UTF-8';else $type=$types[$ext]??null;
 if(!$type||str_starts_with($path,'reg-deploy/'))stop(404,'Не найдено');
-$file=realpath($source.'/'.$path);if(!$file||!str_starts_with($file,$source.'/')||!is_file($file))stop(404,'Не найдено');
+$resourceRoot=$source;
+$filename=$source.'/'.$path;
+if($useOptimized && $access){
+    if($path==='reg-bank.js'){$resourceRoot=$optimized;$filename=$optimized.'/bank.js';}
+    elseif($path==='photo.jpg' && is_file($optimized.'/photo.jpg')){$resourceRoot=$optimized;$filename=$optimized.'/photo.jpg';}
+    elseif(preg_match('~^reg-image/([a-f0-9]{64}\.(?:jpg|png|webp|gif))$~D',$path,$imageMatch)){$resourceRoot=$optimized;$filename=$optimized.'/images/'.$imageMatch[1];}
+}
+$file=realpath($filename);if(!$file||!str_starts_with($file,$resourceRoot.'/')||!is_file($file))stop(404,'Не найдено');
 header('Content-Type: '.$type);
 // Revalidate cached asset bytes only AFTER the server-side access check above.
 // This reduces repeat traffic without permitting a fresh request after logout.
 $textAsset=in_array($ext,['js','css','json','svg'],true);
 if($path!=='free.html'){
-    $etag='W/"'.hash('sha256',$path.'|'.filesize($file).'|'.filemtime($file).'|'.($path==='app_core.js'?filemtime(__FILE__):0)).'"';
+    $etag='W/"'.hash('sha256',$path.'|'.filesize($file).'|'.filemtime($file).'|'.(in_array($path,['app_core.js','presentations.js','pdf_export.js'],true)?filemtime(__FILE__):0). '|'.($resourceRoot===$optimized?'optimized-v1':'original')).'"';
     header('Cache-Control: private, no-cache, must-revalidate');
     header('Vary: Cookie, Accept-Encoding');header('ETag: '.$etag);
     if(trim((string)($_SERVER['HTTP_IF_NONE_MATCH']??''))===$etag){http_response_code(304);exit;}
@@ -218,6 +392,30 @@ if($path==='app_core.js'){
     // Unique anchor immediately after offline image embedding in student export.
     $needle='const imageExport = await egeEmbedExportImages(html);'."\n        ".$needle;
     $js=str_replace($needle,$needle.' if (regPublish === true) { if(imageExport.externalImages.length) throw new Error("Не все рисунки встроены."); return html; }',$js,$n2);
-    if($n1!==1||$n2!==1)stop(503,'Нужно обновить адаптер генератора.');echo $js;exit;
+    if($n1!==1||$n2!==1)stop(503,'Нужно обновить адаптер генератора.');
+    if($useOptimized){
+        $replacements=[
+            'function generateTowerGame() {' => 'async function generateTowerGame() {',
+            'function generateMotivationGame() {' => 'async function generateMotivationGame() {',
+            'window.generateBattleGame = function generateBattleGame() {' => 'window.generateBattleGame = async function generateBattleGame() {',
+            'function downloadAnswers() {' => 'async function downloadAnswers() {',
+            'const imageExport = await egeEmbedExportImages(html);' => 'html = await window.regInlineGeneratedImages(html); const imageExport = await egeEmbedExportImages(html);',
+            'let blob = new Blob([finalHtml], { type: "text/html;charset=utf-8" });' => 'let blob; try {blob = new Blob([await window.regInlineGeneratedImages(finalHtml)], { type: "text/html;charset=utf-8" });} catch(error){alert("Не удалось загрузить рисунки. Повторите сохранение: "+error.message);return;}',
+            'const blob = new Blob([finalHtml], { type: "text/html;charset=utf-8" });' => 'let blob; try {blob = new Blob([await window.regInlineGeneratedImages(finalHtml)], { type: "text/html;charset=utf-8" });} catch(error){alert("Не удалось загрузить рисунки. Повторите сохранение: "+error.message);return;}',
+        ];
+        foreach($replacements as $from=>$to){$js=str_replace($from,$to,$js,$n);if($n<1)stop(503,'Не удалось подготовить экспорт рисунков.');}
+    }
+    echo $js;exit;
+}
+if($useOptimized && $access && $path==='presentations.js'){
+    $js=file_get_contents($file);
+    $js=str_replace('function generateAndDownloadPresentationHTML(', 'async function generateAndDownloadPresentationHTML(', $js,$n1);
+    $js=str_replace('let blob = new Blob([fullHTML], { type: "text/html;charset=utf-8" });','let blob; try {blob = new Blob([await window.regInlineGeneratedImages(fullHTML)], { type: "text/html;charset=utf-8" });} catch(error){alert("Не удалось загрузить рисунки. Повторите сохранение: "+error.message);return;}', $js,$n2);
+    if($n1!==1||$n2!==1)stop(503,'Не удалось подготовить экспорт презентации.');echo $js;exit;
+}
+if($useOptimized && $path==='pdf_export.js'){
+    $js=file_get_contents($file);
+    $js=str_replace('await libraries();','if(window.regInlineGeneratedImages)html=await window.regInlineGeneratedImages(html); await libraries();',$js,$n);
+    if($n!==1)stop(503,'Не удалось подготовить PDF.');echo $js;exit;
 }
 if(!$textAsset)header('Content-Length: '.filesize($file));readfile($file);
