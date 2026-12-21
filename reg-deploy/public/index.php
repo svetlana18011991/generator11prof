@@ -137,6 +137,34 @@ if(in_array($path,['','index.php','index.html'],true)){
         $html=preg_replace('~<script>if \(location\.hash\.startsWith\(.*?</script>~s','',$html,1);
         $json=json_encode($token,JSON_HEX_TAG|JSON_THROW_ON_ERROR);
         $html=str_replace('</body>', '<form method="post" action="/"><input type="hidden" name="action" value="logout"><input type="hidden" name="csrf" value="'.htmlspecialchars($token).'"/><button type="submit" style="position:fixed;bottom:8px;right:8px;z-index:1000">Выйти</button></form><script>window.__REG_CSRF='.$json.';</script><script defer src="reg-student.js"></script></body>',$html);
+        // Shared hosting cannot reliably serve every bank file in parallel.
+        // Insert deferred scripts one by one while the HTML parser is still active,
+        // so their existing DOMContentLoaded listeners run normally.
+        $scripts=[];
+        $html=preg_replace_callback('~<script defer src="([^"<>]+)"></script>~',function($m)use(&$scripts){$scripts[]=$m[1];return '';},$html);
+        $scriptList=json_encode($scripts,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_THROW_ON_ERROR);
+        $loader=<<<'JS'
+<div id="reg-load-status" role="status" style="position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#29231d;color:#ffb55e;border:1px solid #ff9800;border-radius:10px;padding:12px 18px;text-align:center;max-width:85vw">Загружаем банк заданий…</div>
+<script>
+(function(list){
+  var i=0, failed=[], status=document.getElementById('reg-load-status');
+  window.__regFailed=function(src){failed.push(src);};
+  window.__regNextScript=function(){
+    if(i===list.length){
+      if(failed.length){status.textContent='Не загрузилось файлов: '+failed.length+'. Обновите страницу.';console.error('REG: не загрузились',failed);}
+      else status.remove();
+      delete window.__regNextScript;delete window.__regFailed;return;
+    }
+    var src=list[i++];
+    status.textContent='Загружаем банк заданий… '+i+' / '+list.length;
+    var safe=src.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    document.write('<script src="'+safe+'" onerror="window.__regFailed(this.src)"><'+'/script><script>window.__regNextScript();<'+'/script>');
+  };
+  window.__regNextScript();
+})(__REG_SCRIPT_LIST__);
+</script>
+JS;
+        $html=str_replace('</body>',str_replace('__REG_SCRIPT_LIST__',$scriptList,$loader).'</body>',$html);
         echo $html;exit;
     }
     $head=substr($original,0,strpos($original,'</head>'));
