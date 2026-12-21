@@ -138,7 +138,7 @@ if(in_array($path,['','index.php','index.html'],true)){
         $json=json_encode($token,JSON_HEX_TAG|JSON_THROW_ON_ERROR);
         $html=str_replace('</body>', '<form method="post" action="/"><input type="hidden" name="action" value="logout"><input type="hidden" name="csrf" value="'.htmlspecialchars($token).'"/><button type="submit" style="position:fixed;bottom:8px;right:8px;z-index:1000">Выйти</button></form><script>window.__REG_CSRF='.$json.';</script><script defer src="reg-student.js"></script></body>',$html);
         // Shared hosting cannot reliably serve every bank file in parallel.
-        // Insert deferred scripts one by one while the HTML parser is still active,
+        // Preload small groups while the HTML parser is still active,
         // so their existing DOMContentLoaded listeners run normally.
         $scripts=[];
         $html=preg_replace_callback('~<script defer src="([^"<>]+)"></script>~',function($m)use(&$scripts){$scripts[]=$m[1];return '';},$html);
@@ -155,10 +155,14 @@ if(in_array($path,['','index.php','index.html'],true)){
       else status.remove();
       delete window.__regNextScript;delete window.__regFailed;return;
     }
-    var src=list[i++];
+    var batch=list.slice(i,i+4), tags=''; i+=batch.length;
     status.textContent='Загружаем банк заданий… '+i+' / '+list.length;
-    var safe=src.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    document.write('<script src="'+safe+'" onerror="window.__regFailed(this.src)"><'+'/script><script>window.__regNextScript();<'+'/script>');
+    batch.forEach(function(src){
+      var link=document.createElement('link');link.rel='preload';link.as='script';link.href=src;document.head.appendChild(link);
+      var safe=src.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      tags+='<script src="'+safe+'" onerror="window.__regFailed(this.src)"><'+'/script>';
+    });
+    document.write(tags+'<script>window.__regNextScript();<'+'/script>');
   };
   window.__regNextScript();
 })(__REG_SCRIPT_LIST__);
@@ -193,6 +197,20 @@ if($path==='free.html')$type='text/html; charset=UTF-8';else $type=$types[$ext]?
 if(!$type||str_starts_with($path,'reg-deploy/'))stop(404,'Не найдено');
 $file=realpath($source.'/'.$path);if(!$file||!str_starts_with($file,$source.'/')||!is_file($file))stop(404,'Не найдено');
 header('Content-Type: '.$type);
+// Revalidate cached asset bytes only AFTER the server-side access check above.
+// This reduces repeat traffic without permitting a fresh request after logout.
+$textAsset=in_array($ext,['js','css','json','svg'],true);
+if($path!=='free.html'){
+    $etag='W/"'.hash('sha256',$path.'|'.filesize($file).'|'.filemtime($file).'|'.($path==='app_core.js'?filemtime(__FILE__):0)).'"';
+    header('Cache-Control: private, no-cache, must-revalidate');
+    header('Vary: Cookie, Accept-Encoding');header('ETag: '.$etag);
+    if(trim((string)($_SERVER['HTTP_IF_NONE_MATCH']??''))===$etag){http_response_code(304);exit;}
+}
+if($method==='HEAD')exit;
+// Let PHP compress textual banks; do not send an uncompressed content length.
+if($textAsset && function_exists('ob_gzhandler') && !filter_var(ini_get('zlib.output_compression'),FILTER_VALIDATE_BOOLEAN)){
+    ob_start('ob_gzhandler',65536);
+}
 if($path==='app_core.js'){
     $js=file_get_contents($file);
     $js=str_replace('async function downloadStudentHTML() {','async function downloadStudentHTML(regPublish = false) {',$js,$n1);
@@ -202,4 +220,4 @@ if($path==='app_core.js'){
     $js=str_replace($needle,$needle.' if (regPublish === true) { if(imageExport.externalImages.length) throw new Error("Не все рисунки встроены."); return html; }',$js,$n2);
     if($n1!==1||$n2!==1)stop(503,'Нужно обновить адаптер генератора.');echo $js;exit;
 }
-header('Content-Length: '.filesize($file));if($method!=='HEAD')readfile($file);
+if(!$textAsset)header('Content-Length: '.filesize($file));readfile($file);
