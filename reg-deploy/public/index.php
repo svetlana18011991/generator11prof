@@ -126,6 +126,38 @@ function writePrivate(string $path, string $value): void {
     if (file_put_contents($tmp, $value, LOCK_EX) !== strlen($value) || !rename($tmp, $path)) { @unlink($tmp); stop(503, 'Ошибка хранения.'); }
     chmod($path, 0600);
 }
+// Student image URLs authorize only the drawings registered for that worksheet.
+$works=$state.'/works';
+$studentAssets=$works.'/assets';
+function regStudentImageName(string $name): bool {return preg_match('~^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$~D',$name)===1;}
+function regStudentImageUrls(string $html,string $id,array &$names): string {
+    $old='https://test-prof.sistema-math.ru/reg-image/';
+    $new='https://test-prof.sistema-math.ru/student-image/'.$id.'/';
+    for($level=0;$level<3;$level++){
+        $pattern='~'.preg_quote($old,'~').'([a-f0-9]{64}\.(?:jpg|png|webp|gif))(?![a-zA-Z0-9_.-])~';
+        $html=preg_replace_callback($pattern,function($m)use(&$names,$new){$names[$m[1]]=true;return $new.$m[1];},$html);
+        if($html===null)stop(400,'Не удалось подготовить рисунки варианта.');
+        $old=rawurlencode($old);$new=rawurlencode($new);
+    }
+    return $html;
+}
+if(preg_match('~^student-image/([a-f0-9]{48})/([a-f0-9]{64}\.(?:jpg|png|webp|gif))$~D',$path,$m)){
+    if(!in_array($method,['GET','HEAD'],true))stop(405,'Метод не поддерживается');
+    $variant=$works.'/'.$m[1].'.html.gz';
+    if(!is_file($variant)||filemtime($variant)<time()-1814400)stop(404,'Ссылка истекла.');
+    $list=$works.'/'.$m[1].'.assets.json';
+    $allowed=is_file($list)?json_decode((string)file_get_contents($list,false,null,0,500000),true):null;
+    if(!is_array($allowed)||!in_array($m[2],$allowed,true))stop(404,'Рисунок не найден.');
+    $file=$studentAssets.'/'.$m[2];
+    if(!is_file($file))stop(404,'Рисунок не найден.');
+    $mime=['jpg'=>'image/jpeg','png'=>'image/png','webp'=>'image/webp','gif'=>'image/gif'];
+    header('Content-Type: '.$mime[pathinfo($file,PATHINFO_EXTENSION)]);
+    header('Access-Control-Allow-Origin: *');
+    header('Content-Length: '.filesize($file));
+    header('Cache-Control: private, max-age='.max(0,min(3600,filemtime($variant)+1814400-time())));
+    if($method==='GET')readfile($file);exit;
+}
+
 function normalized(string $value): string {
     if (!function_exists('mb_strtolower')) stop(503, 'На хостинге требуется расширение mbstring.');
     return mb_strtolower(preg_replace('/[\s\x{FEFF}]+/u', '', $value) ?? '', 'UTF-8');
@@ -189,7 +221,6 @@ if ($method==='POST' && in_array($path,['','index.php','index.html'],true)) {
     $loginError='Пароль не подошёл. Проверьте ввод и попробуйте ещё раз.';
 }
 // A pupil receives a single rendered worksheet, never the bank. 21-day random URLs.
-$works=$state.'/works';
 if ($path==='publish') {
     if($method!=='POST'||!$access) stop(403,'Требуется вход в полную версию.');
     checkCsrf((string)($_SERVER['HTTP_X_EGE_CSRF']??''));session_write_close();
@@ -209,16 +240,56 @@ if ($path==='publish') {
     else stop(415,'Неподдерживаемый формат варианта.');
     unset($wire);
     if(!str_starts_with($html,'<!DOCTYPE html>'))stop(400,'Некорректный вариант.');
-    // Re-encode validated HTML so only one bounded gzip stream is ever stored.
+    // Keep references to selected protected drawings, rather than shipping their bytes back to the server.
+    $id=bin2hex(random_bytes(24));$selected=[];
+    $html=regStudentImageUrls($html,$id,$selected);
+    if(count($selected)>4000)stop(413,'Слишком много рисунков в варианте.');
+    // Re-encode validated HTML; old standalone HTML links remain supported.
     $packed=gzencode($html,6);unset($html);
     if($packed===false||strlen($packed)>$wireMax)stop(413,'Не удалось сжать вариант до допустимого размера.');
-    $id=locked($state.'/works.lock',function()use($works,$packed){
-        $size=0;
+    locked($state.'/works.lock',function()use($works,$studentAssets,$optimized,$id,$selected,$packed){
+        $size=0;$active=[];$keep=[];
         foreach(array_merge(glob($works.'/*.html')?:[],glob($works.'/*.html.gz')?:[]) as $f){
-            if(filemtime($f)<time()-1814400){@unlink($f);}else{$size+=filesize($f);}
+            if(filemtime($f)<time()-1814400){@unlink($f);continue;}
+            $size+=filesize($f);
+            if(preg_match('~^([a-f0-9]{48})\.html(?:\.gz)?$~D',basename($f),$m))$active[$m[1]]=true;
         }
-        if($size+strlen($packed)>512*1024*1024)stop(507,'Временное хранилище заполнено. Попробуйте позже или скачайте HTML.');
-        $id=bin2hex(random_bytes(24));writePrivate($works.'/'.$id.'.html.gz',$packed);return $id;
+        // References are retained for 21 days, and shared across all pupil links.
+        foreach(glob($works.'/*.assets.json')?:[] as $list){
+            if(!preg_match('~^([a-f0-9]{48})\.assets\.json$~D',basename($list),$m)||!isset($active[$m[1]])){@unlink($list);continue;}
+            $names=json_decode((string)file_get_contents($list),true);
+            if(is_array($names))foreach($names as $name)if(is_string($name)&&regStudentImageName($name))$keep[$name]=true;
+            $size+=filesize($list);
+        }
+        if(!is_dir($studentAssets)&&!mkdir($studentAssets,0700))stop(503,'Хранилище рисунков недоступно.');
+        foreach(glob($studentAssets.'/*')?:[] as $f){
+            $name=basename($f);
+            if(!regStudentImageName($name))continue;
+            if(!isset($keep[$name])&&!isset($selected[$name])){@unlink($f);continue;}
+            $size+=filesize($f);
+        }
+        $copy=[];
+        foreach($selected as $name=>$_){
+            if(is_file($studentAssets.'/'.$name))continue;
+            $original=realpath($optimized.'/images/'.$name);
+            if(!$original||!str_starts_with($original,$optimized.'/images/')||!is_file($original))stop(409,'Рисунок отсутствует. Обновите генератор и повторите.');
+            $copy[$name]=$original;$size+=filesize($original);
+        }
+        $list=json_encode(array_keys($selected),JSON_THROW_ON_ERROR);
+        // Count shared assets once against the storage budget, independent of the number of links.
+        if($size+strlen($packed)+strlen($list)>512*1024*1024)stop(507,'Временное хранилище заполнено. Попробуйте позже или скачайте HTML.');
+        foreach($copy as $name=>$original){
+            $dest=$studentAssets.'/'.$name;
+            // A hard link normally snapshots an immutable content-addressed image without copying bytes.
+            // If unavailable, copy once per image, not once per worksheet.
+            if(!@link($original,$dest)){
+                $tmp=$dest.'.'.bin2hex(random_bytes(8)).'.tmp';
+                if(!@copy($original,$tmp)||!@rename($tmp,$dest)){@unlink($tmp);stop(503,'Не удалось сохранить рисунок.');}
+                chmod($dest,0600);
+            }
+        }
+        writePrivate($works.'/'.$id.'.assets.json',$list);
+        writePrivate($works.'/'.$id.'.html.gz',$packed);
     });sendJson(['url'=>'/student/'.$id]);
 }
 if(preg_match('~^student/([a-f0-9]{48})$~D',$path,$m)){
@@ -266,7 +337,7 @@ if(in_array($path,['','index.php','index.html'],true)){
         if($count!==1)stop(503,'Не удалось заменить механизм ученических ссылок.');
         $html=preg_replace('~<script>if \(location\.hash\.startsWith\(.*?</script>~s','',$html,1);
         $json=json_encode($token,JSON_HEX_TAG|JSON_THROW_ON_ERROR);
-        $html=str_replace('</body>', '<form method="post" action="/"><input type="hidden" name="action" value="logout"><input type="hidden" name="csrf" value="'.htmlspecialchars($token).'"/><button type="submit" style="position:fixed;bottom:8px;right:8px;z-index:1000">Выйти</button></form><script>window.__REG_CSRF='.$json.';</script><script defer src="reg-student.js"></script></body>',$html);
+        $html=str_replace('</body>', '<form method="post" action="/"><input type="hidden" name="action" value="logout"><input type="hidden" name="csrf" value="'.htmlspecialchars($token).'"/><button type="submit" style="position:fixed;bottom:8px;right:8px;z-index:1000">Выйти</button></form><script>window.__REG_CSRF='.$json.';</script><script defer src="reg-student.js?v=fast1"></script></body>',$html);
         // Shared hosting cannot reliably serve every bank file in parallel.
         // Preload small groups while the HTML parser is still active,
         // so their existing DOMContentLoaded listeners run normally.
@@ -278,7 +349,7 @@ if(in_array($path,['','index.php','index.html'],true)){
                 if(!$bankAdded){$scripts[]='reg-bank.js?v=lazy1';$bankAdded=true;}
                 return '';
             }
-            $scripts[]=$m[1];return '';
+            $scripts[]=preg_match('~^app_core\.js(?:\?.*)?$~D',$m[1])?$m[1].(str_contains($m[1],'?')?'&':'?').'reg=fast-student-v1':$m[1];return '';
         },$html);
         if($useOptimized){
             $inlineHelper=<<<'INLINEJS'
@@ -457,7 +528,7 @@ if($path==='reg-student.js'){
     const box=el('ege-link-share-box'), field=el('ege-link-share-url'), open=el('ege-link-open');
     try {
       box.style.display='block';field.value='';open.hidden=true;open.removeAttribute('href');
-      status('Подготавливаем отдельный вариант…');
+      status('Подготавливаем задания для ссылки…');
       const html=await window.downloadStudentHTML(true);
       if(typeof html!=='string')throw new Error('Сначала сгенерируйте вариант. Если не получилось, скачайте HTML.');
       status('Сжимаем вариант для быстрой загрузки…');
@@ -525,12 +596,50 @@ if($path==='app_core.js'){
     $js=str_replace($needle,$needle.' if (regPublish === true) { if(imageExport.externalImages.length) throw new Error("Не все рисунки встроены."); return html; }',$js,$n2);
     if($n1!==1||$n2!==1)stop(503,'Нужно обновить адаптер генератора.');
     if($useOptimized){
+        // Alter only the existing export helper, not the bank or other exports.
+        $embedStart=strpos($js,'async function egeEmbedExportImages(html) {');
+        $embedEnd=$embedStart===false?false:strpos($js,'// Self-contained function:', $embedStart);
+        if($embedStart===false||$embedEnd===false)stop(503,'Не удалось подготовить быстрые ученические ссылки.');
+        $embed=substr($js,$embedStart,$embedEnd-$embedStart);
+        $referenceSetup=<<<'REFERENCESETUP'
+async function egeEmbedExportImages(html, regReferenceImages = false) {
+        const regRefPrefix = location.origin + '/reg-image/';
+        const regPlaceholder = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7#reg-selected-image-';
+        function regSwapSelectedImages(value, from, to) {
+            for (let level = 0; level < 3; level++) {
+                const pattern = new RegExp(from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([a-f0-9]{64}\\.(?:jpg|png|webp|gif))(?![a-zA-Z0-9_.-])','g');
+                value = value.replace(pattern, (_, name) => to + name);
+                from = encodeURIComponent(from); to = encodeURIComponent(to);
+            }
+            return value;
+        }
+        // Replace protected URLs with small inert placeholders before parsing; no eager image fetches.
+        if (regReferenceImages) html = regSwapSelectedImages(html, regRefPrefix, regPlaceholder);
+REFERENCESETUP;
+        $embed=str_replace('async function egeEmbedExportImages(html) {',$referenceSetup,$embed,$nEmbed);
+        $imageAnchor="if (!source || source.startsWith('#')) return;";
+        $imageGuard=<<<'IMAGEGUARD'
+                if (regReferenceImages && source.startsWith(regPlaceholder) && /^[a-f0-9]{64}\.(?:jpg|png|webp|gif)$/.test(source.slice(regPlaceholder.length))) {
+                    image.setAttribute('crossorigin', 'anonymous');
+                    if (image.hasAttribute('data-task3-sources')) {
+                        image.removeAttribute('data-task3-sources');
+                        image.removeAttribute('data-task3-index');
+                        image.removeAttribute('onerror');
+                    }
+                    return;
+                }
+IMAGEGUARD;
+        $embed=str_replace($imageAnchor,$imageAnchor."\n".$imageGuard,$embed,$nGuard);
+        $outerAnchor='saved.documentElement.outerHTML,';
+        $embed=str_replace($outerAnchor,'(regReferenceImages ? regSwapSelectedImages(saved.documentElement.outerHTML, regPlaceholder, regRefPrefix) : saved.documentElement.outerHTML),',$embed,$nOuter);
+        if($nEmbed!==1||$nGuard!==1||$nOuter!==1)stop(503,'Не удалось подготовить быстрые ученические ссылки.');
+        $js=substr($js,0,$embedStart).$embed.substr($js,$embedEnd);
         $replacements=[
             'function generateTowerGame() {' => 'async function generateTowerGame() {',
             'function generateMotivationGame() {' => 'async function generateMotivationGame() {',
             'window.generateBattleGame = function generateBattleGame() {' => 'window.generateBattleGame = async function generateBattleGame() {',
             'function downloadAnswers() {' => 'async function downloadAnswers() {',
-            'const imageExport = await egeEmbedExportImages(html);' => 'html = await window.regInlineGeneratedImages(html); const imageExport = await egeEmbedExportImages(html);',
+            'const imageExport = await egeEmbedExportImages(html);' => 'if (regPublish !== true) html = await window.regInlineGeneratedImages(html); const imageExport = await egeEmbedExportImages(html, regPublish === true);',
             'let blob = new Blob([finalHtml], { type: "text/html;charset=utf-8" });' => 'let blob; try {blob = new Blob([await window.regInlineGeneratedImages(finalHtml)], { type: "text/html;charset=utf-8" });} catch(error){alert("Не удалось загрузить рисунки. Повторите сохранение: "+error.message);return;}',
             'const blob = new Blob([finalHtml], { type: "text/html;charset=utf-8" });' => 'let blob; try {blob = new Blob([await window.regInlineGeneratedImages(finalHtml)], { type: "text/html;charset=utf-8" });} catch(error){alert("Не удалось загрузить рисунки. Повторите сохранение: "+error.message);return;}',
         ];
