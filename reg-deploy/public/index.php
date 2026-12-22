@@ -423,7 +423,7 @@ if(in_array($path,['','index.php','index.html'],true)){
         if($count!==1)stop(503,'Не удалось заменить механизм ученических ссылок.');
         $html=preg_replace('~<script>if \(location\.hash\.startsWith\(.*?</script>~s','',$html,1);
         $json=json_encode($token,JSON_HEX_TAG|JSON_THROW_ON_ERROR);
-        $html=str_replace('</body>', '<form method="post" action="/"><input type="hidden" name="action" value="logout"><input type="hidden" name="csrf" value="'.htmlspecialchars($token).'"/><button type="submit" style="position:fixed;bottom:8px;right:8px;z-index:1000">Выйти</button></form><script>window.__REG_CSRF='.$json.';</script><script defer src="reg-student-fast3.js?v=clean1"></script></body>',$html);
+        $html=str_replace('</body>', '<form method="post" action="/"><input type="hidden" name="action" value="logout"><input type="hidden" name="csrf" value="'.htmlspecialchars($token).'"/><button type="submit" style="position:fixed;bottom:8px;right:8px;z-index:1000">Выйти</button></form><script>window.__REG_CSRF='.$json.';</script><script defer src="reg-student-clean4.js"></script></body>',$html);
         // Shared hosting cannot reliably serve every bank file in parallel.
         // Preload small groups while the HTML parser is still active,
         // so their existing DOMContentLoaded listeners run normally.
@@ -613,7 +613,7 @@ JS;
 $public=['free.html','ege_free_bank.js','ege_free.js','ege_free_scratchpad.js','pdf_export.js','site_theme.js','mathjax-tex-mml-svg.js','html2canvas.min.js','jspdf.umd.min.js','compressed.mp4','logo.png','favicon.ico'];
 if(!$access&&!in_array($path,$public,true))stop(403,'Требуется вход в полную версию.');
 // Use a new virtual path: the old static file can be served ahead of PHP by nginx.
-if(in_array($path,['reg-student-fast3.js','reg-student.js'],true)){
+if(in_array($path,['reg-student-clean4.js','reg-student-fast3.js','reg-student.js'],true)){
     header('Content-Type: application/javascript; charset=UTF-8');
     echo <<<'REGSTUDENTJS'
 (() => {
