@@ -61,14 +61,6 @@
         const extra = mapBank(findSource(sourceExtras, entry.source), entry, false, true);
         if (extra) extras[`task${entry.number}`] = extras[entry.number] = extra;
     }
-    for (const number of [6, 17]) {
-        const entry = {number, source: `task${number}`};
-        const key = `archive_task${number}`;
-        const bank = mapBank(findSource(sourceDatabase, entry.source), entry, true, false);
-        if (bank) database[key] = bank;
-        const extra = mapBank(findSource(sourceExtras, entry.source), entry, true, true);
-        if (extra) extras[key] = extra;
-    }
     window.database = database;
     window.extraDatabase = extras;
     if (window.additionalDatabase === sourceExtras) window.additionalDatabase = extras;

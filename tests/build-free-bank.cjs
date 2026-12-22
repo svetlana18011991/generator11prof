@@ -3,7 +3,7 @@ const fs=require('node:fs'), vm=require('node:vm'),crypto=require('node:crypto')
 const [bankDir,outDir]=process.argv.slice(2);
 if(!bankDir||!outDir)throw Error('Usage: node build-free.cjs BANK_DIRECTORY OUTPUT_DIRECTORY');
 // Use exactly the same main-bank source order as the full generator.
-const sources=['task1.js','task2.js','task3.js','task4.js','task5.js','task6.js','task7.js','task8.js','task9.js','task10.js','task11.js','task11_images_1.js','task11_images_2.js','task12.js','task13.js','task14.js','task15.js','task16.js','task17.js','task18.js','task19.js','task20.js','archive_task12.js','ege_exam_structure.js'];
+const sources=['task1.js','task2.js','task3.js','task4.js','task5.js','task7.js','task8.js','task9.js','task10.js','task11.js','task11_images_1.js','task11_images_2.js','task12.js','task13.js','task14.js','task15.js','task16.js','task18.js','task19.js','task20.js','archive_task12.js','ege_exam_structure.js'];
 const w={database:{}}; const ctx=vm.createContext({window:w,console});
 for(const file of sources)vm.runInContext(fs.readFileSync(path.join(bankDir,file),'utf8'),ctx,{filename:file,timeout:10000});
 const hash=x=>crypto.createHash('sha256').update(x).digest('hex');

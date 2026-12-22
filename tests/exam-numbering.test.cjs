@@ -66,12 +66,6 @@ const reference = {
             "hash": "cde7369eeded6f3055102bf8133e35cd31abcd986e0cecb80d50197019816c0d"
         }
     },
-    "archive_task6": {
-        "source": "task6",
-        "prototypes": 32,
-        "tasks": 40,
-        "hash": "97e44978d82d32971b9f455e86dd612a66a4d12a344d9b4ac9ae42e49c027a56"
-    },
     "task6": {
         "source": "task7",
         "prototypes": 9,
@@ -162,12 +156,6 @@ const reference = {
         "tasks": 105,
         "hash": "658c7952920bd1508386985737270b8003290f8458e98b0226afbd2c399726e2"
     },
-    "archive_task17": {
-        "source": "task17",
-        "prototypes": 10,
-        "tasks": 35,
-        "hash": "e0c273bfaecb3f8caf76b80778c1cf4bb27b5ad7ec5408eaf532f1ffad24744b"
-    },
     "task16": {
         "source": "task18",
         "prototypes": 44,
@@ -211,7 +199,7 @@ const mathematicalHash=bank=>createHash('sha256').update(JSON.stringify(bank.pro
     id:task.id??null,text:task.text,answer:String(task.answer),accepts:task.accepts||null,svg:task.svg_code||task.svg||''
 }))))).digest('hex');
 
-test('the new exam has 19 active tasks, two archives, and the requested subject order',()=>{
+test('the new exam has 19 active tasks, no archives, and the requested subject order',()=>{
     const subjects=['Планиметрия','Векторы','Стереометрия','Определение вероятности','Теоремы о вероятностях',
         'Простейшие уравнения','Значение выражения','Производная и её график','Задачи с прикладным содержанием',
         'Текстовые задачи','Графики функций','Исследование функций','Уравнения','Стереометрия','Неравенства',
@@ -228,14 +216,12 @@ test('the new exam has 19 active tasks, two archives, and the requested subject 
         assert.equal(database[index+1],bank,'numeric and named aliases share one bank');
     });
     for(const tid of ['archive_task6','archive_task17']) {
-        assert.ok(database[tid]);
-        assert.equal(database[tid].isArchive,true);
-        assert.equal(database[tid].sourceTaskId,reference[tid].source);
-        assert.match(database[tid].title,/Архив/);
+        assert.equal(database[tid],undefined);
+        assert.equal(extraDatabase[tid],undefined);
     }
     assert.equal(database.task20,undefined);
     assert.equal(database.archive,undefined,'the restored derivative bank is no longer archived');
-    assert.equal(new Set(Object.values(database)).size,21);
+    assert.equal(new Set(Object.values(database)).size,19);
     assert.deepEqual(Array.from(context.window.egeExamStructure.activeTaskIds),activeIds);
 });
 
@@ -310,7 +296,7 @@ test('manual selection, full variants and saved outputs use the new numbering an
             await document.setContent(saved,{waitUntil:'domcontentloaded'});
             return document;
         }
-        await t.test('settings expose the complete active order and one archive section without borrowed extras',async()=>{
+        await t.test('settings expose the complete active order without an archive section',async()=>{
             const roster=await page.evaluate(()=>{
                 const ids=getUniqueTaskIds();
                 return {ids,active:ids.filter(id=>!String(id).startsWith('archive')).map(id=>Number(String(id).replace(/\D/g,''))),
@@ -320,15 +306,15 @@ test('manual selection, full variants and saved outputs use the new numbering an
                     restoredExtra:getExtraTaskData(ids.find(id=>!String(id).startsWith('archive')&&Number(String(id).replace(/\D/g,''))===12)).prototypes.length};
             });
             assert.deepEqual(roster.active,Array.from({length:19},(_,index)=>index+1));
-            assert.deepEqual(roster.archives,['archive_task6','archive_task17']);
+            assert.deepEqual(roster.archives,[]);
             assert.deepEqual(roster.archiveExtras,[null,null]);
             assert.equal(roster.restoredExtra,16);
-            assert.equal((roster.firstTitle.match(/Архивные задания/g)||[]).length,1);
+            assert.doesNotMatch(roster.firstTitle,/Архивные задания|задачи с сайта Решу ЕГЭ/i);
             assert.equal((roster.firstTitle.match(/Задания с развёрнутым ответом/g)||[]).length,1);
             assert.doesNotMatch(roster.firstTitle,/Задание 20\./);
         });
 
-        await t.test('economics uses answer-only part-two controls while restored and archived banks remain selectable',async()=>{
+        await t.test('economics uses answer-only part-two controls while the restored derivative bank remains selectable',async()=>{
             await page.evaluate(()=>{
                 document.querySelectorAll('input[id^="count-"]').forEach(input=>input.value='0');
                 const active=getUniqueTaskIds().filter(id=>!String(id).startsWith('archive'));
@@ -336,12 +322,11 @@ test('manual selection, full variants and saved outputs use the new numbering an
                     const tid=active.find(id=>Number(String(id).replace(/\D/g,''))===number);
                     document.getElementById('count-'+tid).value='1';
                 }
-                for(const tid of ['archive_task6','archive_task17'])document.getElementById('count-'+tid).value='1';
                 for(const id of ['toggle-explanations','toggle-instant-check','toggle-show-correct'])document.getElementById(id).checked=true;
                 document.getElementById('sticker-select').value='none';updateTaskTotal();
             });
             await page.locator('#generation-controls .btn-generate').click();
-            await page.waitForFunction(()=>!document.querySelector('#generation-controls .btn-generate').disabled&&window.currentGeneratedTasks.length===4);
+            await page.waitForFunction(()=>!document.querySelector('#generation-controls .btn-generate').disabled&&window.currentGeneratedTasks.length===2);
             const current=await page.evaluate(()=>({
                 tasks:window.currentGeneratedTasks.map(task=>({tid:task.taskTid,part:task.part,theory:task.theory,answer:task.answer,text:task.text})),
                 games:getGameEligibleTasks().map(task=>task.taskTid),
@@ -354,7 +339,7 @@ test('manual selection, full variants and saved outputs use the new numbering an
             assert.equal(economics.part,2);assert.equal(economics.theory,'');assert.ok(economics.answer.trim());
             assert.ok(!current.games.includes(economics.tid),'economics is excluded from first-part games');
             assert.ok(current.keys.includes(economics.answer));
-            for(const tid of ['archive_task6','archive_task17'])assert.ok(current.tasks.some(task=>task.tid===tid));
+            assert.ok(current.tasks.every(task=>!task.tid.startsWith('archive')));
             const block=page.locator(`#output-section [data-manual-plan-index="${economicsIndex}"]`);
             assert.equal(await block.getAttribute('data-part'),'2');
             assert.equal(await block.locator('input.ans-box,.btn-help,[id^="theory-data-"]').count(),0);
