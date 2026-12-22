@@ -141,6 +141,53 @@ function regStudentImageUrls(string $html,string $id,array &$names): string {
     }
     return $html;
 }
+// Register ordinary same-origin raster assets without downloading them to the teacher.
+function regStudentSourceImageUrls(string $html,string $id,string $source,array &$names,array &$originals): string {
+    $old='https://test-prof.sistema-math.ru/reg-source-image/';
+    $new='https://test-prof.sistema-math.ru/student-image/'.$id.'/';
+    $resolved=[];
+    for($level=0;$level<3;$level++){
+        $pattern='~'.preg_quote($old,'~').'([A-Za-z0-9_-]{1,2048})(?![A-Za-z0-9_-])~';
+        $html=preg_replace_callback($pattern,function($m)use(&$names,&$originals,&$resolved,$new,$source){
+            $token=$m[1];
+            if(!isset($resolved[$token])){
+                $encoded=base64_decode(strtr($token,'-_','+/'),true);
+                if($encoded===false)stop(400,'Некорректный адрес рисунка.');
+                $relative=ltrim(rawurldecode($encoded),'/');
+                if(strlen($relative)>300||preg_match('~(?:^|/)\.|[\\\\\x00-\x1f]~',$relative)||str_starts_with($relative,'reg-deploy/'))stop(400,'Некорректный адрес рисунка.');
+                if(!preg_match('~\.(?:jpe?g|png|webp|gif)$~iD',$relative))stop(400,'Неподдерживаемый рисунок.');
+                $file=realpath($source.'/'.$relative);
+                if(!$file||!str_starts_with($file,$source.'/')||!is_file($file))stop(409,'Рисунок отсутствует. Обновите генератор и повторите.');
+                $info=@getimagesize($file);
+                $types=['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','image/gif'=>'gif'];
+                $ext=$types[$info['mime']??'']??null;
+                if(!$ext)stop(409,'Не удалось прочитать рисунок.');
+                $digest=hash_file('sha256',$file);
+                if($digest===false)stop(503,'Не удалось подготовить рисунок.');
+                $name=$digest.'.'.$ext;$names[$name]=true;$originals[$name]=$file;
+                $resolved[$token]=$name;
+            }
+            return $new.$resolved[$token];
+        },$html);
+        if($html===null)stop(400,'Не удалось подготовить рисунки варианта.');
+        $old=rawurlencode($old);$new=rawurlencode($new);
+    }
+    return $html;
+}
+// Immutable shared MathJax fragment: versioned so older pupil links keep working.
+$studentMathV1=$state.'/student-math-v1.html';
+$studentMathMarker='<!--REG_STUDENT_MATH_V1-->';
+function regStudentMathV1(string $source): string {
+    $core=file_get_contents($source.'/app_core.js');
+    if($core===false)stop(503,'Ресурсы формул недоступны.');
+    $function=strpos($core,'function egeOfflineMathJaxHTML() {');
+    $start=$function===false?false:strpos($core,'return `',$function);
+    $end=$start===false?false:strpos($core,'`;',$start+8);
+    if($start===false||$end===false)stop(503,'Ресурсы формул недоступны.');
+    $fragment=substr($core,$start+8,$end-$start-8);
+    if(!str_starts_with($fragment,'<script src="data:text/javascript;base64,')||!str_ends_with($fragment,'</style>')||strlen($fragment)>4*1024*1024||substr_count($fragment,'${window.SCRIPT_END}')!==1)stop(503,'Не удалось подготовить ресурсы формул.');
+    return str_replace('${window.SCRIPT_END}','</script>',$fragment);
+}
 if(preg_match('~^student-image/([a-f0-9]{48})/([a-f0-9]{64}\.(?:jpg|png|webp|gif))$~D',$path,$m)){
     if(!in_array($method,['GET','HEAD'],true))stop(405,'Метод не поддерживается');
     $variant=$works.'/'.$m[1].'.html.gz';
@@ -241,18 +288,27 @@ if ($path==='publish') {
     unset($wire);
     if(!str_starts_with($html,'<!DOCTYPE html>'))stop(400,'Некорректный вариант.');
     // Keep references to selected protected drawings, rather than shipping their bytes back to the server.
-    $id=bin2hex(random_bytes(24));$selected=[];
+    $id=bin2hex(random_bytes(24));$selected=[];$sourceImages=[];
     $html=regStudentImageUrls($html,$id,$selected);
+    $html=regStudentSourceImageUrls($html,$id,$source,$selected,$sourceImages);
+    $sharedMath=str_contains($html,$studentMathMarker);
+    if($sharedMath&&substr_count($html,$studentMathMarker)!==1)stop(400,'Некорректная структура варианта.');
     if(count($selected)>4000)stop(413,'Слишком много рисунков в варианте.');
     // Re-encode validated HTML; old standalone HTML links remain supported.
     $packed=gzencode($html,6);unset($html);
     if($packed===false||strlen($packed)>$wireMax)stop(413,'Не удалось сжать вариант до допустимого размера.');
-    locked($state.'/works.lock',function()use($works,$studentAssets,$optimized,$id,$selected,$packed){
+    locked($state.'/works.lock',function()use($works,$studentAssets,$optimized,$source,$studentMathV1,$sharedMath,$sourceImages,$id,$selected,$packed){
         $size=0;$active=[];$keep=[];
+        if($sharedMath&&!is_file($studentMathV1))writePrivate($studentMathV1,regStudentMathV1($source));
+        if(is_file($studentMathV1))$size+=filesize($studentMathV1);
         foreach(array_merge(glob($works.'/*.html')?:[],glob($works.'/*.html.gz')?:[]) as $f){
             if(filemtime($f)<time()-1814400){@unlink($f);continue;}
             $size+=filesize($f);
             if(preg_match('~^([a-f0-9]{48})\.html(?:\.gz)?$~D',basename($f),$m))$active[$m[1]]=true;
+        }
+        foreach(glob($works.'/*.runtime-v1')?:[] as $meta){
+            if(!preg_match('~^([a-f0-9]{48})\.runtime-v1$~D',basename($meta),$m)||!isset($active[$m[1]])){@unlink($meta);continue;}
+            $size+=filesize($meta);
         }
         // References are retained for 21 days, and shared across all pupil links.
         foreach(glob($works.'/*.assets.json')?:[] as $list){
@@ -271,8 +327,8 @@ if ($path==='publish') {
         $copy=[];
         foreach($selected as $name=>$_){
             if(is_file($studentAssets.'/'.$name))continue;
-            $original=realpath($optimized.'/images/'.$name);
-            if(!$original||!str_starts_with($original,$optimized.'/images/')||!is_file($original))stop(409,'Рисунок отсутствует. Обновите генератор и повторите.');
+            $original=$sourceImages[$name]??realpath($optimized.'/images/'.$name);
+            if(!$original||!is_file($original)||(!isset($sourceImages[$name])&&!str_starts_with($original,$optimized.'/images/')))stop(409,'Рисунок отсутствует. Обновите генератор и повторите.');
             $copy[$name]=$original;$size+=filesize($original);
         }
         $list=json_encode(array_keys($selected),JSON_THROW_ON_ERROR);
@@ -282,13 +338,14 @@ if ($path==='publish') {
             $dest=$studentAssets.'/'.$name;
             // A hard link normally snapshots an immutable content-addressed image without copying bytes.
             // If unavailable, copy once per image, not once per worksheet.
-            if(!@link($original,$dest)){
+            if(isset($sourceImages[$name])||!@link($original,$dest)){
                 $tmp=$dest.'.'.bin2hex(random_bytes(8)).'.tmp';
                 if(!@copy($original,$tmp)||!@rename($tmp,$dest)){@unlink($tmp);stop(503,'Не удалось сохранить рисунок.');}
                 chmod($dest,0600);
             }
         }
         writePrivate($works.'/'.$id.'.assets.json',$list);
+        if($sharedMath)writePrivate($works.'/'.$id.'.runtime-v1','1');
         writePrivate($works.'/'.$id.'.html.gz',$packed);
     });sendJson(['url'=>'/student/'.$id]);
 }
@@ -300,6 +357,17 @@ if(preg_match('~^student/([a-f0-9]{48})$~D',$path,$m)){
     // Opaque origin prevents uploaded active HTML accessing teacher sessions or resources.
     header("Content-Security-Policy: sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src data: https://fonts.gstatic.com; img-src data: blob: https:; connect-src 'none'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'");
     header('Content-Type: text/html; charset=UTF-8');
+    if($packed&&is_file($works.'/'.$m[1].'.runtime-v1')){
+        if($method==='HEAD')exit;
+        @ini_set('memory_limit','256M');
+        $compressed=file_get_contents($file);
+        $html=$compressed===false?false:@gzdecode($compressed,96*1024*1024+1);
+        unset($compressed);
+        $math=is_file($studentMathV1)?file_get_contents($studentMathV1):false;
+        if($html===false||$math===false||substr_count($html,$studentMathMarker)!==1)stop(503,'Ресурсы варианта недоступны.');
+        if(function_exists('ob_gzhandler')&&!filter_var(ini_get('zlib.output_compression'),FILTER_VALIDATE_BOOLEAN))ob_start('ob_gzhandler',65536);
+        echo str_replace($studentMathMarker,$math,$html);exit;
+    }
     if($packed){
         // Existing uncompressed links still work. New links store HTML compressed.
         header('Vary: Accept-Encoding');
@@ -337,7 +405,7 @@ if(in_array($path,['','index.php','index.html'],true)){
         if($count!==1)stop(503,'Не удалось заменить механизм ученических ссылок.');
         $html=preg_replace('~<script>if \(location\.hash\.startsWith\(.*?</script>~s','',$html,1);
         $json=json_encode($token,JSON_HEX_TAG|JSON_THROW_ON_ERROR);
-        $html=str_replace('</body>', '<form method="post" action="/"><input type="hidden" name="action" value="logout"><input type="hidden" name="csrf" value="'.htmlspecialchars($token).'"/><button type="submit" style="position:fixed;bottom:8px;right:8px;z-index:1000">Выйти</button></form><script>window.__REG_CSRF='.$json.';</script><script defer src="reg-student.js?v=fast1"></script></body>',$html);
+        $html=str_replace('</body>', '<form method="post" action="/"><input type="hidden" name="action" value="logout"><input type="hidden" name="csrf" value="'.htmlspecialchars($token).'"/><button type="submit" style="position:fixed;bottom:8px;right:8px;z-index:1000">Выйти</button></form><script>window.__REG_CSRF='.$json.';</script><script defer src="reg-student.js?v=fast2"></script></body>',$html);
         // Shared hosting cannot reliably serve every bank file in parallel.
         // Preload small groups while the HTML parser is still active,
         // so their existing DOMContentLoaded listeners run normally.
@@ -349,7 +417,7 @@ if(in_array($path,['','index.php','index.html'],true)){
                 if(!$bankAdded){$scripts[]='reg-bank.js?v=lazy1';$bankAdded=true;}
                 return '';
             }
-            $scripts[]=preg_match('~^app_core\.js(?:\?.*)?$~D',$m[1])?$m[1].(str_contains($m[1],'?')?'&':'?').'reg=fast-student-v1':$m[1];return '';
+            $scripts[]=preg_match('~^app_core\.js(?:\?.*)?$~D',$m[1])?$m[1].(str_contains($m[1],'?')?'&':'?').'reg=fast-student-v2':$m[1];return '';
         },$html);
         if($useOptimized){
             $inlineHelper=<<<'INLINEJS'
@@ -528,7 +596,7 @@ if($path==='reg-student.js'){
     const box=el('ege-link-share-box'), field=el('ege-link-share-url'), open=el('ege-link-open');
     try {
       box.style.display='block';field.value='';open.hidden=true;open.removeAttribute('href');
-      status('Подготавливаем задания для ссылки…');
+      status('Подготавливаем задания (быстрый режим)…');
       const html=await window.downloadStudentHTML(true);
       if(typeof html!=='string')throw new Error('Сначала сгенерируйте вариант. Если не получилось, скачайте HTML.');
       status('Сжимаем вариант для быстрой загрузки…');
@@ -596,6 +664,17 @@ if($path==='app_core.js'){
     $js=str_replace($needle,$needle.' if (regPublish === true) { if(imageExport.externalImages.length) throw new Error("Не все рисунки встроены."); return html; }',$js,$n2);
     if($n1!==1||$n2!==1)stop(503,'Нужно обновить адаптер генератора.');
     if($useOptimized){
+        // A pupil cannot switch seasons inside a saved worksheet. Keep only the selected background in link mode.
+        $studentStart=strpos($js,'async function downloadStudentHTML(regPublish = false) {');
+        $studentEnd=$studentStart===false?false:strpos($js,'const imageExport = await egeEmbedExportImages(html);',$studentStart);
+        if($studentStart===false||$studentEnd===false)stop(503,'Не удалось подготовить компактный вариант.');
+        $studentTemplate=substr($js,$studentStart,$studentEnd-$studentStart);
+        $studentTemplate=str_replace('${egeOfflineMathJaxHTML()}','${regPublish === true ? "<!--REG_STUDENT_MATH_V1-->" : egeOfflineMathJaxHTML()}',$studentTemplate,$nMath);
+        $studentTemplate=preg_replace_callback('~^[ \t]*\.bg-(winter|spring|summer|autumn)\{background:[^\r\n]*+$~m',function($m){
+            return '${regPublish === true && theme !== "'.$m[1].'" ? "" : `'.$m[0].'`}';
+        },$studentTemplate,-1,$nThemes);
+        if($nMath!==1||$nThemes!==4||$studentTemplate===null)stop(503,'Не удалось подготовить компактное оформление.');
+        $js=substr($js,0,$studentStart).$studentTemplate.substr($js,$studentEnd);
         // Alter only the existing export helper, not the bank or other exports.
         $embedStart=strpos($js,'async function egeEmbedExportImages(html) {');
         $embedEnd=$embedStart===false?false:strpos($js,'// Self-contained function:', $embedStart);
@@ -627,6 +706,15 @@ REFERENCESETUP;
                         image.removeAttribute('onerror');
                     }
                     return;
+                }
+                if (regReferenceImages && !image.hasAttribute('data-task3-sources') && /\.(?:jpe?g|png|webp|gif)$/i.test(source)) {
+                    const url = new URL(source, sourceBase);
+                    if (url.origin === location.origin && !url.search && !url.hash && url.pathname.length <= 900 && !url.pathname.startsWith('/reg-image/')) {
+                        const token = btoa(url.pathname).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+                        image.setAttribute(attribute, location.origin + '/reg-source-image/' + token);
+                        image.setAttribute('crossorigin', 'anonymous');
+                        return;
+                    }
                 }
 IMAGEGUARD;
         $embed=str_replace($imageAnchor,$imageAnchor."\n".$imageGuard,$embed,$nGuard);
