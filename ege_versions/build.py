@@ -5,6 +5,7 @@ Recovery publication: use a fresh workflow run after duplicate Pages artifacts.
 """
 import argparse, hashlib, json, os, re, shutil, subprocess, time, urllib.parse, urllib.request
 from pathlib import Path
+from split_graphs import MARKER, BANKS, externalize, patch_teacher_export
 
 HERE=Path(__file__).resolve().parent
 DAY=86400
@@ -131,6 +132,7 @@ def build(out, manifest):
     out.mkdir(parents=True)
     assets=(HERE/'asset-map.js').read_text()
     router=(HERE/'router.js').read_text()
+    split_graph_helper=(HERE/'split_graphs.js').read_text()
     # Results UI is shared by all preserved versions, without copying or modifying their banks.
     report=(HERE.parent/'ege_result_card.js').read_bytes()
     report_rel='ege-objects/'+hashlib.sha256(report).hexdigest()+'.js'
@@ -139,6 +141,8 @@ def build(out, manifest):
     for version,entry in manifest['versions'].items():
         sha=entry['sha']; tree=dict(published_files(sha));mapping={};rootmap={}
         if not all(x in tree for x in ('index.html','app_core.js','link_trial.js')):raise RuntimeError('Required files absent in '+sha)
+        html=git('cat-file','blob',tree['index.html']).replace(ORIGINAL_SITE,COPY_SITE).decode('utf-8-sig')
+        split_graphs=MARKER in html
         for name,oid in tree.items():
             if name=='index.html':continue
             if name=='ege_result_card.js':
@@ -166,18 +170,22 @@ def build(out, manifest):
                 marker=b"window.addEventListener('load', () => setTimeout(openFromLink, 0), {once:true});"
                 data=raw.replace(marker,b"if (document.readyState === 'complete') setTimeout(openFromLink, 0); else document.addEventListener('DOMContentLoaded', () => setTimeout(openFromLink, 0), {once:true});")
                 key=hashlib.sha256(data).hexdigest()
+            elif split_graphs and name in BANKS:
+                data=externalize(out,git('cat-file','blob',oid))
+                key=hashlib.sha256(data).hexdigest()
             else:key=oid;data=None
             rel='ege-objects/'+key+ext;mapping[name]=rel
             if not (out/rel).exists():write(out/rel,data if data is not None else git('cat-file','blob',oid))
             if version==current:
                 # The teacher's banks are still available at their familiar file paths;
                 # use content-derived cache busting for changed generated files.
-                current_data=git('cat-file','blob',oid)
+                current_data=data if split_graphs and name in BANKS else git('cat-file','blob',oid)
+                if split_graphs:
+                    current_data=patch_teacher_export(name,current_data)
                 if name in ('app_core.js','presentations.js'):
                     current_data=current_data.replace(ORIGINAL_SITE,COPY_SITE)
                 write(out/name,current_data)
                 rootmap[name]='ege-objects/'+hashlib.sha256(current_data).hexdigest()+ext
-        html=git('cat-file','blob',tree['index.html']).replace(ORIGINAL_SITE,COPY_SITE).decode('utf-8-sig')
         # Historical entry pages cannot produce new links; route ordinary access to root.
         setup='''<base href="../../"><script>window.__EGE_RELEASE={id:%s,archive:true,root:new URL('../../',location.href).href};window.__EGE_ARCHIVE_FILES=%s;if(!location.hash.startsWith('#student='))location.replace(window.__EGE_RELEASE.root);</script>'''%(safe_json(version),safe_json(mapping))
         # Replace the results presentation in every archive, including previously issued links.
@@ -200,6 +208,7 @@ def build(out, manifest):
         if version==current:
             setup='''<script>window.__EGE_RELEASE={id:%s,archive:false,root:new URL('./',location.href).href};if(location.hash.startsWith('#student='))location.replace(new URL('v.html'+location.hash,window.__EGE_RELEASE.root).href);</script>'''%safe_json(version)
             # Root uses original files, but a new script URL for every changed blob.
+            if split_graphs: setup+='<script>'+split_graph_helper+'</script>'
             write(out/'index.html',inject(script_paths(html,rootmap,False),setup))
     write(out/'ege-release.json',safe_json(manifest))
     write(out/'v.html','''<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Интерактивный вариант</title><style>body{background:#f4f7f6;color:#333;font:16px/1.5 Arial,sans-serif;padding:20px}main{max-width:620px;margin:10vh auto;background:white;padding:28px;border-radius:14px;box-shadow:0 6px 24px #0002}h2{color:#003399}</style></head><body><main><h2 id="heading">Открываем интерактивный вариант…</h2><p id="message">Проверяем срок действия и версию банка.</p></main><script>'''+router+'</script></body></html>')
@@ -210,6 +219,8 @@ def build(out, manifest):
     object_bytes=sum(p.stat().st_size for p in (out/'ege-objects').rglob('*') if p.is_file())
     print(f'Built {len(manifest["versions"])} versions; {total:,} bytes; shared immutable objects: {object_bytes:,} bytes.')
     print('Teacher-only archives excluded; all student banks remain content-addressed.')
+    if MARKER in (out/'index.html').read_text():
+        subprocess.run(['node',str(HERE.parent/'tests'/'split-graphs.test.cjs'),str(out.resolve())],check=True)
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--out',required=True,type=Path);p.add_argument('--base-url',default='');p.add_argument('--previous-sha',default='');p.add_argument('--previous-json',type=Path);p.add_argument('--recovery-run',default='');p.add_argument('--baseline');p.add_argument('--now',type=int,default=int(time.time()));a=p.parse_args()
