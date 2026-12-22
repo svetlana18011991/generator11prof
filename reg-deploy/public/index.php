@@ -435,7 +435,10 @@ if(in_array($path,['','index.php','index.html'],true)){
                 if(!$bankAdded){$scripts[]='reg-bank.js?v=lazy1';$bankAdded=true;}
                 return '';
             }
-            $scripts[]=preg_match('~^app_core\.js(?:\?.*)?$~D',$m[1])?$m[1].(str_contains($m[1],'?')?'&':'?').'reg=fast-student-v2':$m[1];return '';
+            $script=$m[1];$suffix=str_contains($script,'?')?'&':'?';
+            if(preg_match('~^app_core\.js(?:\?.*)?$~D',$script))$script.=$suffix.'reg=fast-student-v2';
+            elseif(preg_match('~^presentations\.js(?:\?.*)?$~D',$script))$script.=$suffix.'reg=pres-bg-v3';
+            $scripts[]=$script;return '';
         },$html);
         if($useOptimized){
             $inlineHelper=<<<'INLINEJS'
@@ -516,12 +519,14 @@ window.regInlinePresentationBackgrounds = async function(html) {
     function register(raw) {
         const url = assetUrl(raw);
         if (!url) return null;
-        if (!assets.has(url)) assets.set(url, {key: '--reg-pres-bg-' + assets.size, url});
+        if (!assets.has(url)) assets.set(url, {marker: 'reg-pres-bg-' + assets.size + '-end', url});
         return assets.get(url);
     }
     html = html.replace(pattern, (match, prop, single, double, plain) => {
         const asset = register(single ?? double ?? plain ?? '');
-        return asset ? prop + 'var(' + asset.key + ')' : match;
+        // Keep the inline shorthand's positioning, sizing and repeat values intact.
+        // The small inert marker is matched by a direct background-image rule below.
+        return asset ? prop + "url('data:," + asset.marker + "')" : match;
     });
     if (!assets.size) return html;
     if (!/<\/head\s*>/i.test(html)) throw new Error('Не найден заголовок презентации');
@@ -530,6 +535,10 @@ window.regInlinePresentationBackgrounds = async function(html) {
         for (;;) {
             const asset = pending.shift();
             if (!asset) break;
+            if (/^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+$/i.test(asset.url)) {
+                asset.data = asset.url;
+                continue;
+            }
             const controller = new AbortController();
             const timer = setTimeout(() => controller.abort(), 35000);
             try {
@@ -549,8 +558,10 @@ window.regInlinePresentationBackgrounds = async function(html) {
         }
     }
     await Promise.all(Array.from({length: Math.min(3, pending.length)}, worker));
-    const css = [...assets.values()].map(a => a.key + ':url("' + a.data + '");').join('\n');
-    return html.replace(/<\/head\s*>/i, end => '<style id="reg-pres-embedded-backgrounds">:root{\n' + css + '\n}</style>' + end);
+    // Large data URLs can exceed browser limits on custom-property substitution.
+    // One ordinary CSS rule per asset avoids that limit and avoids per-slide duplication.
+    const css = [...assets.values()].map(a => '[style*="' + a.marker + '"]{background-image:url("' + a.data + '") !important;}').join('\n');
+    return html.replace(/<\/head\s*>/i, end => '<style id="reg-pres-embedded-backgrounds">\n' + css + '\n</style>' + end);
 };
 INLINEJS;
             $html=str_replace('</body>','<script>'.$inlineHelper.'</script></body>',$html);
