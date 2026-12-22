@@ -423,7 +423,7 @@ if(in_array($path,['','index.php','index.html'],true)){
         if($count!==1)stop(503,'Не удалось заменить механизм ученических ссылок.');
         $html=preg_replace('~<script>if \(location\.hash\.startsWith\(.*?</script>~s','',$html,1);
         $json=json_encode($token,JSON_HEX_TAG|JSON_THROW_ON_ERROR);
-        $html=str_replace('</body>', '<form method="post" action="/"><input type="hidden" name="action" value="logout"><input type="hidden" name="csrf" value="'.htmlspecialchars($token).'"/><button type="submit" style="position:fixed;bottom:8px;right:8px;z-index:1000">Выйти</button></form><script>window.__REG_CSRF='.$json.';</script><script defer src="reg-student-fast3.js"></script></body>',$html);
+        $html=str_replace('</body>', '<form method="post" action="/"><input type="hidden" name="action" value="logout"><input type="hidden" name="csrf" value="'.htmlspecialchars($token).'"/><button type="submit" style="position:fixed;bottom:8px;right:8px;z-index:1000">Выйти</button></form><script>window.__REG_CSRF='.$json.';</script><script defer src="reg-student-fast3.js?v=clean1"></script></body>',$html);
         // Shared hosting cannot reliably serve every bank file in parallel.
         // Preload small groups while the HTML parser is still active,
         // so their existing DOMContentLoaded listeners run normally.
@@ -626,12 +626,9 @@ if(in_array($path,['reg-student-fast3.js','reg-student.js'],true)){
     const box=el('ege-link-share-box'), field=el('ege-link-share-url'), open=el('ege-link-open');
     try {
       box.style.display='block';field.value='';open.hidden=true;open.removeAttribute('href');
-      const started=performance.now();
-      status('Подготавливаем задания (быстрый режим)…');
+      status('Подготавливаем вариант…');
       const html=await window.downloadStudentHTML(true);
-      const prepared=performance.now();
       if(typeof html!=='string')throw new Error('Сначала сгенерируйте вариант. Если не получилось, скачайте HTML.');
-      status('Сжимаем вариант для быстрой загрузки…');
       let body=new Blob([html],{type:'text/html; charset=UTF-8'}), type='text/html; charset=UTF-8';
       if(typeof CompressionStream==='function') {
         try {
@@ -640,7 +637,6 @@ if(in_array($path,['reg-student-fast3.js','reg-student.js'],true)){
         }catch(error){console.warn('Сжатие браузером недоступно',error);}
       }
       if(body.size>32*1024*1024)throw new Error('Вариант слишком большой для передачи (более 32 МБ).');
-      const compressed=performance.now();
       status('Создаём ссылку…');
       const response=await fetch('/publish',{method:'POST',headers:{'Content-Type':type,'X-EGE-CSRF':window.__REG_CSRF},body:body,credentials:'same-origin'});
       if(!response.ok){
@@ -649,10 +645,8 @@ if(in_array($path,['reg-student-fast3.js','reg-student.js'],true)){
         throw new Error(detail && !detail.startsWith('<')?detail.slice(0,200):'Не удалось создать ссылку: HTTP '+response.status);
       }
       const data=await response.json();if(!/^\/student\/[a-f0-9]{48}$/.test(data.url))throw new Error('Некорректная ссылка.');
-      const completed=performance.now();
-      const seconds=ms=>(ms/1000).toFixed(1).replace('.',',')+' с';
       field.value=new URL(data.url,location.origin).href;open.href=field.value;open.hidden=false;
-      status('Ссылка готова за '+seconds(completed-started)+'. Подготовка: '+seconds(prepared-started)+', сжатие: '+seconds(compressed-prepared)+', сервер: '+seconds(completed-compressed)+'. Действует 21 день.');
+      status('Ссылка готова. Действует 21 день.');
       box.scrollIntoView({behavior:'smooth',block:'nearest'});
     } catch(e){status(e.message||'Не удалось создать ссылку.');}finally{busy=false;}
   };
