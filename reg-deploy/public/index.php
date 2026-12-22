@@ -141,6 +141,24 @@ function regStudentImageUrls(string $html,string $id,array &$names): string {
     }
     return $html;
 }
+// Some hosting ZIP extractors preserve Unicode names as #Uhhhh escapes.
+// Resolve only exact raster names within the original private source tree.
+function regResolveSourceRaster(string $source,string $relative): string|false {
+    if(strlen($relative)>300||preg_match('~(?:^|/)\.|[\\\\\x00-\x1f]~',$relative)||str_starts_with($relative,'reg-deploy/'))return false;
+    if(!preg_match('~\.(?:jpe?g|png|webp|gif)$~iD',$relative))return false;
+    $names=[$relative];
+    if(function_exists('mb_ord')&&preg_match('~[^\x00-\x7f]~',$relative)){
+        foreach(['%04x','%04X'] as $format){
+            $encoded=preg_replace_callback('~[^\x00-\x7f]~u',static fn($m)=>'#U'.sprintf($format,mb_ord($m[0],'UTF-8')),$relative);
+            if(is_string($encoded))$names[]=$encoded;
+        }
+    }
+    foreach(array_unique($names) as $name){
+        $file=realpath($source.'/'.$name);
+        if($file!==false&&str_starts_with($file,$source.'/')&&is_file($file))return $file;
+    }
+    return false;
+}
 // Register ordinary same-origin raster assets without downloading them to the teacher.
 function regStudentSourceImageUrls(string $html,string $id,string $source,array &$names,array &$originals): string {
     $old='https://test-prof.sistema-math.ru/reg-source-image/';
@@ -156,7 +174,7 @@ function regStudentSourceImageUrls(string $html,string $id,string $source,array 
                 $relative=ltrim(rawurldecode($encoded),'/');
                 if(strlen($relative)>300||preg_match('~(?:^|/)\.|[\\\\\x00-\x1f]~',$relative)||str_starts_with($relative,'reg-deploy/'))stop(400,'Некорректный адрес рисунка.');
                 if(!preg_match('~\.(?:jpe?g|png|webp|gif)$~iD',$relative))stop(400,'Неподдерживаемый рисунок.');
-                $file=realpath($source.'/'.$relative);
+                $file=regResolveSourceRaster($source,$relative);
                 if(!$file||!str_starts_with($file,$source.'/')||!is_file($file))stop(409,'Рисунок отсутствует. Обновите генератор и повторите.');
                 $info=@getimagesize($file);
                 $types=['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','image/gif'=>'gif'];
@@ -639,7 +657,9 @@ if($useOptimized && $access){
     elseif($path==='photo.jpg' && is_file($optimized.'/photo.jpg')){$resourceRoot=$optimized;$filename=$optimized.'/photo.jpg';}
     elseif(preg_match('~^reg-image/([a-f0-9]{64}\.(?:jpg|png|webp|gif))$~D',$path,$imageMatch)){$resourceRoot=$optimized;$filename=$optimized.'/images/'.$imageMatch[1];}
 }
-$file=realpath($filename);if(!$file||!str_starts_with($file,$resourceRoot.'/')||!is_file($file))stop(404,'Не найдено');
+$file=realpath($filename);
+if($file===false&&$resourceRoot===$source&&$access)$file=regResolveSourceRaster($source,$path);
+if(!$file||!str_starts_with($file,$resourceRoot.'/')||!is_file($file))stop(404,'Не найдено');
 header('Content-Type: '.$type);
 // Revalidate cached asset bytes only AFTER the server-side access check above.
 // This reduces repeat traffic without permitting a fresh request after logout.
