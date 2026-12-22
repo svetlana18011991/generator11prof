@@ -20,8 +20,53 @@
             event.preventDefault();
         });
     </script>
-    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&display=swap" rel="stylesheet"><script>window.MathJax = { tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], processEscapes: true, macros: { tg: '\\operatorname{tg}', ctg: '\\operatorname{ctg}', arctg: '\\operatorname{arctg}', arcctg: '\\operatorname{arcctg}' } } };</script>
-    <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <script>
+    // The font and formula renderer must not delay the password gate or the task bank.
+    (function(){
+        var resolveMath, rejectMath;
+        var ready = new Promise(function(resolve,reject){resolveMath=resolve;rejectMath=reject;});
+        ready.catch(function(){});
+        window.MathJax = {
+            tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], processEscapes: true,
+                macros: { tg: '\\operatorname{tg}', ctg: '\\operatorname{ctg}', arctg: '\\operatorname{arctg}', arcctg: '\\operatorname{arcctg}' } },
+            typesetPromise: function(elements){return ready.then(function(math){return math.typesetPromise(elements);});},
+            startup: {
+                ready: function(){
+                    var math=window.MathJax;
+                    math.startup.defaultReady();
+                    var typeset=math.typesetPromise.bind(math);
+                    math.typesetPromise=function(elements){return math.startup.promise.then(function(){return typeset(elements);});};
+                    math.startup.promise.then(function(){resolveMath(math);},rejectMath);
+                }
+            }
+        };
+        var urls=[
+            'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js',
+            'https://cdnjs.cloudflare.com/ajax/libs/mathjax/3.2.2/tex-mml-chtml.js'
+        ];
+        function loadMath(index){
+            var script=document.createElement('script');
+            script.async=true;
+            script.src=urls[index];
+            script.onerror=function(){
+                script.remove();
+                if(index+1<urls.length) loadMath(index+1);
+                else rejectMath(new Error('Не удалось загрузить формулы. Обновите страницу.'));
+            };
+            document.head.appendChild(script);
+        }
+        loadMath(0);
+        window.__EGE_BOOT_ERRORS=[];
+        window.addEventListener('error',function(event){
+            var target=event.target;
+            if(target && target.tagName==='SCRIPT' && target.src && target.defer &&
+               new URL(target.src,location.href).origin===location.origin){
+                window.__EGE_BOOT_ERRORS.push(target.src);
+            }
+        },true);
+    })();
+    </script>
     
     <script>window.database = {};</script>
     <script defer src="battle_template.js?v=20260807-2"></script>
@@ -1700,20 +1745,56 @@ body.auth-locked > *:not(#passwordGate) {
         } catch(e) {}
     }
 
+    var bootUnlockPending = false;
+    var bootWatchdog = null;
+
+    function showBootStatus(message, canRetry) {
+        var gate=document.getElementById('passwordGate');
+        if(!gate) return;
+        var status=document.getElementById('egeBootStatus');
+        if(!status){
+            status=document.createElement('div');
+            status.id='egeBootStatus';
+            status.setAttribute('role','status');
+            status.style.cssText='position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#29231d;color:#ffb55e;border:1px solid #ff9800;border-radius:10px;padding:12px 18px;text-align:center;max-width:85vw';
+            gate.appendChild(status);
+        }
+        status.textContent=message;
+        if(canRetry){
+            var retry=document.createElement('button');
+            retry.type='button';
+            retry.textContent='Повторить загрузку';
+            retry.style.cssText='display:block;margin:10px auto 0;padding:8px 14px;border:0;border-radius:8px;background:#ff9800;color:#161616;font-weight:700;cursor:pointer';
+            retry.addEventListener('click',function(){location.reload();});
+            status.appendChild(retry);
+        }
+    }
+
     function unlock(saveForCurrentSession, saveForThirtyDays){
-        if (document.readyState === 'loading' || !window.__EGE_BOOT_READY) {
-            var gate = document.getElementById('passwordGate');
-            if (gate && !document.getElementById('egeBootStatus')) {
-                var status = document.createElement('div');
-                status.id = 'egeBootStatus';
-                status.setAttribute('role','status');
-                status.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);z-index:2147483647;background:#29231d;color:#ffb55e;border:1px solid #ff9800;border-radius:10px;padding:12px 18px;text-align:center;max-width:85vw';
-                status.textContent = 'Загружаем банк заданий…';
-                gate.appendChild(status);
-            }
-            document.addEventListener('DOMContentLoaded', function(){ setTimeout(function(){window.__EGE_BOOT_READY=true;var status=document.getElementById('egeBootStatus');if(status)status.remove();unlock(saveForCurrentSession,saveForThirtyDays);},0); }, {once:true});
+        if(!window.__EGE_BOOT_READY) {
+            if(bootUnlockPending) return;
+            bootUnlockPending=true;
+            showBootStatus('Загружаем банк заданий…',false);
+            bootWatchdog=setTimeout(function(){
+                showBootStatus('Загрузка затянулась. Можно дождаться её завершения или повторить.',true);
+            },20000);
+            document.addEventListener('DOMContentLoaded',function(){
+                setTimeout(function(){
+                    clearTimeout(bootWatchdog);
+                    bootUnlockPending=false;
+                    window.__EGE_BOOT_READY=true;
+                    unlock(saveForCurrentSession,saveForThirtyDays);
+                },0);
+            },{once:true});
             return;
         }
+        if(!location.hash.startsWith('#student=') && window.__EGE_BOOT_ERRORS && window.__EGE_BOOT_ERRORS.length){
+            showBootStatus('Не удалось загрузить часть файлов генератора. Повторите загрузку.',true);
+            return;
+        }
+        var status=document.getElementById('egeBootStatus');
+        if(status) status.remove();
+
         document.body.classList.remove('auth-locked');
         var gate = document.getElementById('passwordGate');
         if (gate) gate.remove();
